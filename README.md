@@ -35,6 +35,7 @@ Command Code 的不同套餐能力不同：
 - 网关级输出上限 131072；`moonshotai/Kimi-K3.1-Pro` 自动省略固定 temperature。
 - 设置页由 DSH 根据插件 `Config` 自动生成，API key 字段为 write-only secret。
 - Web 端的可拖动用量悬浮窗：额度、5 小时 / 每周窗口、本期请求与 token 统计。
+- 独立的 **Command Code 设置页**：API key、模型选择器展示哪些模型、手动刷新模型目录。
 
 ## 安装
 
@@ -48,7 +49,7 @@ dsh plugin --profile <profile> add dsh-commandcode-go
 ```
 
 插件名就是 npm 包名。安装后重启或重载 profile，悬浮窗会随插件一起出现。
-如果需要固定版本，也可以用 `dsh plugin add dsh-commandcode-go@0.2.2`。
+如果需要固定版本，也可以用 `dsh plugin add dsh-commandcode-go@0.3.0`。
 
 本地目录安装方式适合改源码或离线环境。
 
@@ -86,6 +87,9 @@ Desktop 的 `desktop` profile 由 Electron 管理，`dsh plugin --profile deskto
 
 ## 配置
 
+日常请用 **Settings → Command Code** 页面；下面的字段仍可在 profile patch 里手写，
+用于批量部署或版本固定。
+
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `apiKey` | 空 | Command Code API key，通常以 `user_` 开头。secret 字段，保存后不回显。 |
@@ -98,6 +102,7 @@ Desktop 的 `desktop` profile 由 Electron 管理，`dsh plugin --profile deskto
 | `defaultContextWindow` | `262144` | 目录缺少 context_length 时的兜底值。 |
 | `streamTimeoutMs` | `300000` | 单次 alpha 流超时。 |
 | `retries` | `3` | 交给 DSH 的可重试次数。 |
+| `hiddenModels` | 空数组 | 不在模型选择器中展示的模型 id；由设置页维护。 |
 | `usageWidget` | `true` | 是否在 Web 界面显示用量悬浮窗。 |
 | `usageRefreshSeconds` | `60` | 悬浮窗自动刷新间隔（秒），范围 15–3600。 |
 
@@ -128,6 +133,23 @@ Desktop 的 `desktop` profile 由 Electron 管理，`dsh plugin --profile deskto
 
 不要把 API key 提交到仓库。插件的 secret 字段只写入当前 profile 的 patch，
 读取设置时会脱敏。
+
+## 设置页
+
+**Settings → Command Code** 是插件自己的设置页（生成式插件表单已通过
+`settings.configure({ auto: false })` 关闭，避免同一份配置出现两套入口）：
+
+- **API Key**：输入并保存 `user_...` key；页面只显示“已配置/未配置”和来源
+  （设置文件 / 环境变量 / CLI 登录文件），不会回显 key。
+- **模型选择器展示**：列出当前套餐目录里的模型，取消勾选即可把它从 DSH 的模型
+  选择器中隐藏；新目录出现的模型默认显示。“全部显示”可一键恢复。
+- **刷新模型列表**：强制重新拉取 Command Code 目录并通知 Host 的模型选择器刷新，
+  不需要重启 DSH。
+- **套餐与悬浮窗**：切换套餐（影响目录过滤）、开关用量悬浮窗、调整刷新间隔。
+
+保存走 DSH 的 settings 服务（仍写入当前 profile 的 patch），改完立即生效。生成式
+表单已被关闭；`baseURL`、`alphaVersion`、`models`、`retries` 等高级字段仍在
+profile patch 中手写（见下表）。
 
 ## 用量悬浮窗
 
@@ -197,7 +219,8 @@ node --test
 - NDJSON/SSE 解析、文本/reasoning/工具块生命周期、usage、finish、错误分类；
 - 模型目录过滤/别名/离线兜底；
 - adapter 注册、retry policy、图片缺省、固定 temperature 模型；
-- 用量投影（额度池、窗口、周期）、缺 key / 401 / 429 降级、Host 路由注册。
+- 用量投影（额度池、窗口、周期）、缺 key / 401 / 429 降级、Host 路由注册；
+- 设置页路由（读取/保存/刷新）、模型隐藏过滤、拒绝隐藏全部模型。
 
 ## 协议要点
 

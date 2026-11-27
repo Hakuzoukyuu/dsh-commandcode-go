@@ -5,12 +5,26 @@ import plugin, { Config, inject, name } from "../lib/index.js";
 import { ROUTE } from "../lib/config.js";
 
 function fakeContext(liveConfig, options = {}) {
-  const state = { routes: undefined, adapter: undefined, route: undefined, injected: undefined, effects: [] };
+  const state = {
+    routes: undefined,
+    adapter: undefined,
+    route: undefined,
+    registered: [],
+    injected: undefined,
+    effects: [],
+    configured: undefined,
+  };
   const ctx = {
     logger: { debug() {}, warn() {}, info() {}, error() {} },
     settings: {
       describe: () => [{ ns: name, value: liveConfig }],
+      update: async () => {},
+      configure(presentation, owner) {
+        state.configured = { presentation, owner };
+        return () => {};
+      },
     },
+    fiber: { id: name },
     llm: {
       registerAdapter(routes, adapter) {
         state.routes = routes;
@@ -19,6 +33,11 @@ function fakeContext(liveConfig, options = {}) {
       },
     },
     get: () => undefined,
+    effect(register, label) {
+      state.effects.push(label);
+      const dispose = register();
+      return typeof dispose === "function" ? dispose : () => {};
+    },
     inject(deps, callback) {
       state.injected = deps;
       if (!options.web) return;
@@ -30,6 +49,7 @@ function fakeContext(liveConfig, options = {}) {
         webServer: {
           register(route) {
             state.route = route;
+            state.registered.push(route);
             return { dispose() {} };
           },
         },
@@ -77,10 +97,15 @@ test("apply registers the usage route for the Web carrier", async () => {
   );
   plugin.apply(ctx, {});
   assert.deepEqual(state.injected, ["webServer"]);
-  assert.equal(state.route.kind, "exact");
-  assert.equal(state.route.path, "/dsh-commandcode-go/usage");
-  assert.equal(state.effects.length, 1);
-  assert.match(state.effects[0], /usage endpoint/);
+  const usage = state.registered.find((route) => route.path === "/dsh-commandcode-go/usage");
+  assert.ok(usage, "usage route was not registered");
+  assert.equal(usage.kind, "exact");
+  assert.equal(state.route.path, "/dsh-commandcode-go/models/refresh");
+  assert.ok(state.registered.some((route) => route.path === "/dsh-commandcode-go/settings"));
+  assert.deepEqual(state.configured.presentation, { auto: false });
+  assert.equal(state.configured.owner.id, name);
+  assert.ok(state.effects.some((label) => /usage endpoint/.test(label)));
+  assert.ok(state.effects.some((label) => /custom settings page/.test(label)));
 
   const payloads = {
     "/alpha/whoami": {
@@ -113,7 +138,8 @@ test("apply registers the usage route for the Web carrier", async () => {
       headers: { "content-type": "application/json" },
     });
   try {
-    const response = await state.route.resource(
+    const usageRoute = state.registered.find((route) => route.path === "/dsh-commandcode-go/usage");
+    const response = await usageRoute.resource(
       new Request("http://localhost/dsh-commandcode-go/usage"),
     );
     assert.equal(response.status, 200);
@@ -138,7 +164,8 @@ test("usage route keeps reporting the widget switch when it fails", async () => 
   process.env.COMMANDCODE_AUTH_FILE = "/nonexistent/commandcode-auth.json";
   try {
     plugin.apply(ctx, {});
-    const response = await state.route.resource(
+    const usageRoute = state.registered.find((route) => route.path === "/dsh-commandcode-go/usage");
+    const response = await usageRoute.resource(
       new Request("http://localhost/dsh-commandcode-go/usage"),
     );
     const body = await response.json();

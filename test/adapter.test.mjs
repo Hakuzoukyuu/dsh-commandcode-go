@@ -227,3 +227,19 @@ test("resolveApiKey reads the Command Code CLI auth file as a fallback", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("listModels hides ids listed in hiddenModels", async () => {
+  const alpha = normalizeModel({ id: "alpha", name: "Alpha", minimumPlan: "individual-go" });
+  const beta = normalizeModel({ id: "beta", name: "Beta", minimumPlan: "individual-go" });
+  const adapter = createAdapter({
+    getConfig: () => Config({ hiddenModels: ["beta"] }),
+    catalog: {
+      list: async () => [alpha, beta],
+      lookup: async () => null,
+    },
+    getAttachments: () => undefined,
+    fetchImpl: async () => streamResponse([]),
+  });
+  const models = await adapter.listModels(ROUTE);
+  assert.deepEqual(models.map((model) => model.id), ["alpha"]);
+});

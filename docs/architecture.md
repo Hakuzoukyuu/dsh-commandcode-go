@@ -12,7 +12,8 @@
 | `lib/alpha.js` | alpha 传输细节：thread id、envelope、NDJSON/SSE 解析、错误分类。 |
 | `lib/catalog.js` | 模型目录：实时拉取、按套餐过滤、离线兜底。 |
 | `lib/usage.js` | 用量聚合：只读四个 alpha 接口，投影额度池、窗口、周期。 |
-| `lib/config.js` | 手写 schemastery 风格 schema，DSH 设置页据此生成表单。 |
+| `lib/config.js` | 手写 schemastery 风格 schema；字段全部 volatile，可由设置页原地修改。 |
+| `lib/settings.js` | 设置页后端：key 来源探测、目录投影、隐藏模型校验、HTTP handler。 |
 
 注册顺序：
 
@@ -31,6 +32,19 @@ apply(ctx, config) {
 
 `webServer.register` 返回 disposer，放在 `ctx.effect` 里，插件卸载时会自动注销路由；
 重复注册同一路径会抛错，所以必须走 effect。
+
+设置页另有两条 Node `handler` 路由（`resource` 只接受 GET/HEAD，因此这里用 handler）：
+
+| 路径 | 方法 | 作用 |
+| --- | --- | --- |
+| `/dsh-commandcode-go/settings` | GET | 返回 revision、key 来源、当前值、完整目录 |
+| `/dsh-commandcode-go/settings` | POST | 保存 apiKey / hiddenModels / plan / 悬浮窗设置 |
+| `/dsh-commandcode-go/models/refresh` | POST | `catalog.load({ force: true })` 并 emit `llm/models-updated` |
+
+写入通过 `ctx.settings.update(ns, patch, revision)`，因此仍然落在当前 profile 的
+patch 里；`ctx.settings.configure({ auto: false }, ctx.fiber)` 关掉生成式表单，让
+Command Code 页成为唯一入口。模型可见性由 `hiddenModels` 表达：`listModels()` 在
+返回前过滤，新目录里的模型默认可见。
 
 ## 用量路由
 
@@ -79,7 +93,11 @@ apply(ctx, config) {
   - 位置：`position: fixed`，拖动和窗口 resize 时都会 clamp 到视口内；
     位置/折叠状态写入 `localStorage` 的 `dsh-commandcode-go:usage-window:v1`。
   - 数据：挂载时拉一次，之后按 `usageRefreshSeconds` 轮询；顶部按钮可手动刷新。
-- 样式全部使用 `--dsw-alias-*` 主题变量；类名统一 `ccu-` 前缀，避免污染宿主。
+- 样式全部使用 `--dsw-alias-*` 主题变量；类名 `ccu-` / `ccs-` 前缀，避免污染宿主。
+- 设置页注册在 `settings.section`，通过 `/dsh-commandcode-go/settings` 读取和保存；
+  Host 侧 `settings.configure({ auto: false })` 关掉生成式表单，模型可见性由
+  `hiddenModels` 驱动 `listModels()` 的过滤；页面同时管理套餐、悬浮窗开关和刷新
+  间隔。
 
 ## 测试
 
@@ -87,6 +105,7 @@ apply(ctx, config) {
 - `test/adapter.test.mjs` / `test/alpha.test.mjs` / `test/catalog.test.mjs`：传输与模型目录。
 - `test/usage.test.mjs`：投影、窗口、重置时间、错误降级。
 - `test/index.test.mjs`：adapter 与用量路由注册、路由响应。
+- `test/settings.test.mjs`：key 来源、隐藏模型校验、设置读写与刷新路由。
 - `test/client.test.mjs`：用假 React 冒烟渲染 Client bundle，验证槽位注册与关键文案。
 
 运行：

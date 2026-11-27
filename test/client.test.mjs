@@ -146,24 +146,31 @@ async function render(values) {
   });
   assert.deepEqual(moduleExports.inject, ["slots"]);
 
-  let registration = null;
+  const registrations = new Map();
+  let owner = null;
   const ctx = {
     slots: {
-      inject(owner, callback) {
-        assert.equal(owner, "shell.overlay");
+      inject(name, callback) {
+        owner = name;
         callback();
       },
       register(options, component) {
-        registration = { options, component };
+        registrations.set(owner, { options, component });
         return () => {};
       },
     },
   };
   moduleExports.apply(ctx);
-  assert.ok(registration, "apply did not register a slot entry");
+  assert.ok(registrations.has("shell.overlay"), "apply did not register the overlay entry");
+  assert.ok(registrations.has("settings.section"), "apply did not register the settings page");
+  const registration = registrations.get("shell.overlay");
   assert.equal(registration.options.name, "shell.overlay");
   assert.equal(registration.options.id, "commandcode-usage");
-  return { registration, fake };
+  const settings = registrations.get("settings.section");
+  assert.equal(settings.options.name, "settings.section");
+  assert.equal(settings.options.id, "commandcode");
+  assert.equal(settings.options.label, "Command Code");
+  return { registration, settings, fake };
 }
 
 test("client bundle registers one shell.overlay entry", async () => {
@@ -204,4 +211,50 @@ test("client bundle hides itself when the widget config is off", async () => {
   const view = { ...sampleView(), widgetEnabled: false };
   const { registration } = await render({ 3: view, 5: false });
   assert.equal(registration.component(), null);
+});
+
+function sampleSettings() {
+  return {
+    ok: true,
+    revision: 3,
+    key: { source: "cli", set: true },
+    values: {
+      plan: "individual-go",
+      usageWidget: true,
+      usageRefreshSeconds: 60,
+      models: [],
+      hiddenModels: [],
+    },
+    plans: ["individual-go"],
+    catalog: {
+      version: "v-test",
+      total: 2,
+      visible: 2,
+      models: [
+        { id: "gpt-6-luna", name: "GPT-6 Luna", image: true },
+        { id: "deepseek/deepseek-v4-flash", name: "DeepSeek V4 Flash", image: false },
+      ],
+    },
+  };
+}
+
+test("settings page shows key state, catalog and selection count", async () => {
+  const { settings } = await render({
+    0: sampleSettings(),
+    1: new Set(),
+    2: false,
+  });
+  const text = textOf(settings.component());
+  assert.ok(text.includes("API Key"), text);
+  assert.ok(text.includes("模型选择器展示"), text);
+  assert.ok(text.includes("显示 2 / 2 个模型"), text);
+  assert.ok(text.includes("GPT-6 Luna"), text);
+  assert.ok(text.includes("deepseek/deepseek-v4-flash"), text);
+  assert.ok(text.includes("CLI 登录文件"), text);
+});
+
+test("settings page shows a loading state before the payload arrives", async () => {
+  const { settings } = await render({ 2: true });
+  const text = textOf(settings.component());
+  assert.ok(text.includes("正在读取设置"), text);
 });

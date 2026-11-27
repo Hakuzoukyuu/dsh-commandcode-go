@@ -489,12 +489,371 @@ window.__ModuleLoader__.load({
       )
     }
 
+
+    const SETTINGS_API = '/dsh-commandcode-go/settings'
+    const MODELS_REFRESH_API = '/dsh-commandcode-go/models/refresh'
+
+    const SETTINGS_CSS = [
+      '.ccs-root{display:flex;flex-direction:column;gap:14px;max-width:760px;font-size:13px;color:var(--dsw-alias-label-primary)}',
+      '.ccs-title{font-size:15px;font-weight:600;margin:0}',
+      '.ccs-sub{font-size:12px;line-height:1.55;color:var(--dsw-alias-label-secondary);margin:2px 0 0}',
+      '.ccs-card{border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);padding:12px 14px;display:flex;flex-direction:column;gap:10px}',
+      '.ccs-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}',
+      '.ccs-card-title{font-size:13px;font-weight:600}',
+      '.ccs-field{display:flex;gap:8px;align-items:center}',
+      '.ccs-input{flex:1;min-width:0;box-sizing:border-box;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:6px 10px;font-size:13px;color:var(--dsw-alias-label-primary);outline:none;font-family:inherit}',
+      '.ccs-input:focus{border-color:var(--dsw-alias-brand-primary)}',
+      '.ccs-btn{border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);border-radius:8px;padding:5px 12px;font-size:12px;cursor:pointer;white-space:nowrap;font-family:inherit}',
+      '.ccs-btn:hover:not(:disabled){border-color:var(--dsw-alias-brand-primary)}',
+      '.ccs-btn:disabled{opacity:.5;cursor:default}',
+      '.ccs-btn.primary{background:var(--dsw-alias-button-primary-fill);border-color:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}',
+      '.ccs-btn.primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover);border-color:var(--dsw-alias-button-primary-hover)}',
+      '.ccs-hint{font-size:11px;line-height:1.55;color:var(--dsw-alias-label-secondary)}',
+      '.ccs-hint code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px}',
+      '.ccs-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}',
+      '.ccs-search{width:200px;flex:none}',
+      '.ccs-count{font-size:11px;color:var(--dsw-alias-label-secondary);margin-left:auto;font-variant-numeric:tabular-nums}',
+      '.ccs-list{max-height:320px;overflow:auto;border-top:1px solid var(--dsw-alias-border-l1);margin-top:2px;padding-top:4px}',
+      '.ccs-item{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:6px;cursor:pointer}',
+      '.ccs-item:hover{background:var(--dsw-alias-bg-layer-2)}',
+      '.ccs-item .ccs-check{width:14px;height:14px;flex:none;accent-color:var(--dsw-alias-brand-primary)}',
+      '.ccs-item .ccs-name{font-size:12.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.ccs-item code{margin-left:auto;font-size:10.5px;color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.ccs-badge{font-size:10px;padding:1px 6px;border-radius:999px;color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);flex:none}',
+      '.ccs-notice{font-size:12px;padding:6px 10px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);line-height:1.5}',
+      '.ccs-notice.err{color:#e5484d;border-color:color-mix(in srgb,#e5484d 40%,transparent)}',
+      '.ccs-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}',
+    ].join('\n')
+
+    function setsEqual(a, b) {
+      if (a.size !== b.size) return false
+      for (const value of a) if (!b.has(value)) return false
+      return true
+    }
+
+    async function readJsonResponse(response) {
+      let body = null
+      try {
+        body = await response.json()
+      } catch (error) {
+        body = null
+      }
+      if (!response.ok || !body) {
+        throw new Error((body && body.error) || '请求失败（HTTP ' + response.status + '）')
+      }
+      return body
+    }
+
+    function SettingsPanel() {
+      const [payload, setPayload] = useState(null)
+      const [hidden, setHidden] = useState(null)
+      const [loading, setLoading] = useState(true)
+      const [busy, setBusy] = useState('')
+      const [notice, setNotice] = useState(null)
+      const [search, setSearch] = useState('')
+      const [keyDraft, setKeyDraft] = useState('')
+      const [planDraft, setPlanDraft] = useState('individual-go')
+      const [widgetDraft, setWidgetDraft] = useState(true)
+      const [refreshDraft, setRefreshDraft] = useState('60')
+
+      const load = useCallback(async () => {
+        setLoading(true)
+        setNotice(null)
+        try {
+          const response = await fetch(SETTINGS_API, {
+            headers: { accept: 'application/json' },
+            cache: 'no-store',
+          })
+          const body = await readJsonResponse(response)
+          setPayload(body)
+          setHidden(new Set(body.values.hiddenModels))
+          setPlanDraft(body.values.plan)
+          setWidgetDraft(body.values.usageWidget !== false)
+          setRefreshDraft(String(body.values.usageRefreshSeconds || 60))
+        } catch (error) {
+          setNotice({ kind: 'err', text: '读取设置失败：' + error.message })
+        } finally {
+          setLoading(false)
+        }
+      }, [])
+
+      useEffect(() => {
+        load()
+      }, [load])
+
+      const saveKey = async () => {
+        const value = keyDraft.trim()
+        if (!value) {
+          setNotice({ kind: 'err', text: '请输入 API key（以 user_ 开头）' })
+          return
+        }
+        setBusy('key')
+        try {
+          const body = await readJsonResponse(await fetch(SETTINGS_API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ apiKey: value, revision: payload ? payload.revision : undefined }),
+          }))
+          setPayload(body)
+          setKeyDraft('')
+          setNotice({ kind: 'ok', text: 'API key 已保存，新的请求会立即使用它。' })
+        } catch (error) {
+          setNotice({ kind: 'err', text: '保存失败：' + error.message })
+        } finally {
+          setBusy('')
+        }
+      }
+
+      const saveOptions = async () => {
+        const seconds = Number(refreshDraft)
+        if (!Number.isInteger(seconds) || seconds < 15 || seconds > 3600) {
+          setNotice({ kind: 'err', text: '刷新间隔必须是 15–3600 的整数秒' })
+          return
+        }
+        setBusy('options')
+        try {
+          const body = await readJsonResponse(await fetch(SETTINGS_API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              plan: planDraft,
+              usageWidget: widgetDraft,
+              usageRefreshSeconds: seconds,
+              revision: payload ? payload.revision : undefined,
+            }),
+          }))
+          setPayload(body)
+          const known = new Set(body.catalog.models.map((model) => model.id))
+          setHidden((current) => new Set([...(current || [])].filter((id) => known.has(id))))
+          setNotice({ kind: 'ok', text: '套餐与悬浮窗设置已保存。' })
+        } catch (error) {
+          setNotice({ kind: 'err', text: '保存失败：' + error.message })
+        } finally {
+          setBusy('')
+        }
+      }
+
+      const saveModels = async () => {
+        setBusy('models')
+        try {
+          const body = await readJsonResponse(await fetch(SETTINGS_API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              hiddenModels: [...hidden],
+              revision: payload ? payload.revision : undefined,
+            }),
+          }))
+          setPayload(body)
+          setHidden(new Set(body.values.hiddenModels))
+          setNotice({ kind: 'ok', text: '模型展示设置已保存，模型选择器已刷新。' })
+        } catch (error) {
+          setNotice({ kind: 'err', text: '保存失败：' + error.message })
+        } finally {
+          setBusy('')
+        }
+      }
+
+      const refreshCatalog = async () => {
+        setBusy('refresh')
+        try {
+          const body = await readJsonResponse(await fetch(MODELS_REFRESH_API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: '{}',
+          }))
+          setPayload(body)
+          const known = new Set(body.catalog.models.map((model) => model.id))
+          setHidden((current) => new Set([...(current || [])].filter((id) => known.has(id))))
+          setNotice({ kind: 'ok', text: '已从 Command Code 重新拉取模型目录（' + body.catalog.total + ' 个模型）。' })
+        } catch (error) {
+          setNotice({ kind: 'err', text: '刷新失败：' + error.message })
+        } finally {
+          setBusy('')
+        }
+      }
+
+      if (loading && !payload) {
+        return h('div', { className: 'ccs-root' },
+          h('style', null, SETTINGS_CSS),
+          h('h2', { className: 'ccs-title' }, 'Command Code'),
+          h('p', { className: 'ccs-sub' }, '正在读取设置…'),
+        )
+      }
+
+      const models = payload ? payload.catalog.models : []
+      const savedHidden = new Set(payload ? payload.values.hiddenModels : [])
+      const currentHidden = hidden || new Set()
+      const dirty = !setsEqual(currentHidden, savedHidden)
+      const visibleCount = models.filter((model) => !currentHidden.has(model.id)).length
+      const keyword = search.trim().toLowerCase()
+      const shown = keyword
+        ? models.filter((model) => (model.id + ' ' + model.name).toLowerCase().includes(keyword))
+        : models
+      const sourceLabel = payload
+        ? { settings: '设置文件', env: '环境变量', cli: 'CLI 登录文件（~/.commandcode/auth.json）', none: '未配置' }[payload.key.source] || payload.key.source
+        : ''
+      const optionsDirty = Boolean(payload) && (
+        planDraft !== payload.values.plan ||
+        widgetDraft !== (payload.values.usageWidget !== false) ||
+        Number(refreshDraft) !== (payload.values.usageRefreshSeconds || 60)
+      )
+
+      const toggle = (id) => {
+        const next = new Set(currentHidden)
+        if (next.has(id)) next.delete(id)
+        else next.add(id)
+        setHidden(next)
+      }
+
+      return h('div', { className: 'ccs-root' },
+        h('style', null, SETTINGS_CSS),
+        h('div', null,
+          h('h2', { className: 'ccs-title' }, 'Command Code'),
+          h('p', { className: 'ccs-sub' }, '这里管理 Go 订阅的 API key，以及哪些模型会出现在模型选择器中。'),
+        ),
+        notice ? h('div', { className: 'ccs-notice' + (notice.kind === 'err' ? ' err' : '') }, notice.text) : null,
+
+        h('section', { className: 'ccs-card' },
+          h('div', { className: 'ccs-card-head' },
+            h('div', { className: 'ccs-card-title' }, 'API Key'),
+            h('span', { className: 'ccs-badge' }, payload && payload.key.set ? '已配置' : '未配置'),
+          ),
+          h('div', { className: 'ccs-field' },
+            h('input', {
+              className: 'ccs-input',
+              type: 'password',
+              autoComplete: 'off',
+              spellCheck: false,
+              placeholder: payload && payload.key.set ? '已保存，留空保持不变' : 'user_...',
+              value: keyDraft,
+              onChange: (event) => setKeyDraft(event.target.value),
+              onKeyDown: (event) => {
+                if (event.key === 'Enter') saveKey()
+              },
+            }),
+            h('button', {
+              className: 'ccs-btn primary',
+              type: 'button',
+              disabled: busy === 'key' || !keyDraft.trim(),
+              onClick: saveKey,
+            }, busy === 'key' ? '保存中…' : '保存'),
+          ),
+          h('div', { className: 'ccs-hint' }, '当前来源：' + sourceLabel + '。key 只写入 Host 的 profile 配置，不会返回浏览器页面。'),
+          h('div', { className: 'ccs-hint' }, '留空则继续使用现有 key（Settings 或环境变量或 CLI 登录文件）。'),
+        ),
+
+        h('section', { className: 'ccs-card' },
+          h('div', { className: 'ccs-card-head' },
+            h('div', { className: 'ccs-card-title' }, '套餐与悬浮窗'),
+          ),
+          h('div', { className: 'ccs-field ccs-toolbar' },
+            h('label', { className: 'ccs-hint' }, '套餐'),
+            h('select', {
+              className: 'ccs-input',
+              style: { flex: '0 0 190px' },
+              value: planDraft,
+              onChange: (event) => setPlanDraft(event.target.value),
+            }, (payload ? payload.plans : ['individual-go']).map((plan) =>
+              h('option', { key: plan, value: plan }, plan))),
+            h('label', { className: 'ccs-hint', style: { display: 'flex', alignItems: 'center', gap: '6px' } },
+              h('input', {
+                type: 'checkbox',
+                className: 'ccs-check',
+                checked: widgetDraft,
+                onChange: (event) => setWidgetDraft(event.target.checked),
+              }),
+              '显示用量悬浮窗'),
+            h('label', { className: 'ccs-hint', style: { display: 'flex', alignItems: 'center', gap: '6px' } },
+              '刷新间隔（秒）',
+              h('input', {
+                className: 'ccs-input',
+                style: { flex: '0 0 84px' },
+                type: 'number',
+                min: 15,
+                max: 3600,
+                value: refreshDraft,
+                onChange: (event) => setRefreshDraft(event.target.value),
+              })),
+            h('button', {
+              className: 'ccs-btn primary',
+              type: 'button',
+              disabled: !optionsDirty || busy === 'options',
+              onClick: saveOptions,
+            }, busy === 'options' ? '保存中…' : '保存'),
+          ),
+          h('div', { className: 'ccs-hint' }, '切换套餐会同时改变模型目录的过滤结果；悬浮窗开关会在下一次页面加载时生效。'),
+        ),
+
+        h('section', { className: 'ccs-card' },
+          h('div', { className: 'ccs-card-head' },
+            h('div', { className: 'ccs-card-title' }, '模型选择器展示'),
+            h('span', { className: 'ccs-count' }, '显示 ' + visibleCount + ' / ' + models.length + ' 个模型'),
+          ),
+          h('div', { className: 'ccs-toolbar' },
+            h('input', {
+              className: 'ccs-input ccs-search',
+              type: 'search',
+              placeholder: '搜索模型名称或 id',
+              value: search,
+              onChange: (event) => setSearch(event.target.value),
+            }),
+            h('button', { className: 'ccs-btn', type: 'button', onClick: () => setHidden(new Set()) }, '全部显示'),
+            h('button', {
+              className: 'ccs-btn',
+              type: 'button',
+              onClick: () => setHidden(new Set(models.slice(1).map((model) => model.id))),
+              disabled: models.length < 2,
+            }, '只保留第一个'),
+            h('button', {
+              className: 'ccs-btn',
+              type: 'button',
+              disabled: busy === 'refresh',
+              onClick: refreshCatalog,
+            }, busy === 'refresh' ? '刷新中…' : '刷新模型列表'),
+          ),
+          h('div', { className: 'ccs-hint' }, '取消勾选即可把模型从模型选择器里隐藏；新目录里出现的模型默认显示。目录版本：' + (payload && payload.catalog.version ? payload.catalog.version : '未知')),
+          h('div', { className: 'ccs-list' },
+            shown.length === 0
+              ? h('div', { className: 'ccs-hint' }, '没有匹配的模型。')
+              : shown.map((model) => h('label', { className: 'ccs-item', key: model.id },
+                  h('input', {
+                    className: 'ccs-check',
+                    type: 'checkbox',
+                    checked: !currentHidden.has(model.id),
+                    onChange: () => toggle(model.id),
+                  }),
+                  h('span', { className: 'ccs-name' }, model.name),
+                  model.image ? h('span', { className: 'ccs-badge' }, '图片') : null,
+                  h('code', null, model.id),
+                )),
+          ),
+          h('div', { className: 'ccs-foot' },
+            h('span', { className: 'ccs-hint' }, dirty ? '有未保存的修改' : '展示设置已保存'),
+            h('button', {
+              className: 'ccs-btn primary',
+              type: 'button',
+              disabled: !dirty || busy === 'models' || visibleCount === 0,
+              onClick: saveModels,
+            }, busy === 'models' ? '保存中…' : '保存展示设置'),
+          ),
+        ),
+      )
+    }
+
     function apply(ctx) {
       ctx.slots.inject('shell.overlay', () => ctx.slots.register({
         name: 'shell.overlay',
         id: 'commandcode-usage',
         order: 30,
       }, UsageWindow))
+
+      ctx.slots.inject('settings.section', () => ctx.slots.register({
+        name: 'settings.section',
+        id: 'commandcode',
+        order: 45,
+        label: 'Command Code',
+      }, SettingsPanel))
     }
 
     exports.inject = ['slots']
