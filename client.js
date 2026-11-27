@@ -691,7 +691,7 @@ window.__ModuleLoader__.load({
         ? models.filter((model) => (model.id + ' ' + model.name).toLowerCase().includes(keyword))
         : models
       const sourceLabel = payload
-        ? { settings: '设置文件', env: '环境变量', cli: 'CLI 登录文件（~/.commandcode/auth.json）', none: '未配置' }[payload.key.source] || payload.key.source
+        ? { settings: '设置页保存的 key', env: '环境变量', cli: 'CLI 登录文件（~/.commandcode/auth.json）', none: '未配置' }[payload.key.source] || payload.key.source
         : ''
       const optionsDirty = Boolean(payload) && (
         planDraft !== payload.values.plan ||
@@ -739,7 +739,7 @@ window.__ModuleLoader__.load({
               onClick: saveKey,
             }, busy === 'key' ? '保存中…' : '保存'),
           ),
-          h('div', { className: 'ccs-hint' }, '当前来源：' + sourceLabel + '。key 只写入 Host 的 profile 配置，不会返回浏览器页面。'),
+          h('div', { className: 'ccs-hint' }, '当前来源：' + sourceLabel + '。key 只写入 Host 的 ~/.dsh 设置文件（权限 0600），不会返回浏览器页面。'),
           h('div', { className: 'ccs-hint' }, '留空则继续使用现有 key（Settings 或环境变量或 CLI 登录文件）。'),
         ),
 

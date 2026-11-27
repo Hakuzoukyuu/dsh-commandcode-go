@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 
-import { Config, NAMESPACE, ROUTE } from "../lib/config.js";
+import { Config, ROUTE } from "../lib/config.js";
 import {
   MODELS_REFRESH_PATH,
   SETTINGS_PATH,
@@ -49,19 +49,14 @@ function makeRes() {
 }
 
 function fixture(options = {}) {
-  const calls = { list: 0, load: [], update: null, emits: [] };
+  const calls = { list: 0, load: [], storePatch: null, emits: [] };
   const models = options.models ?? [model("alpha", "Alpha"), model("beta", "Beta")];
-  const settings = {
-    describe: () => [
-      {
-        ns: NAMESPACE,
-        revision: 5,
-        secrets: [{ path: ["apiKey"], set: false }],
-      },
-    ],
-    update: async (...args) => {
-      calls.update = args;
+  const store = {
+    write: (patch) => {
+      calls.storePatch = patch;
+      return patch;
     },
+    read: () => ({}),
   };
   const catalog = {
     list: async () => {
@@ -80,7 +75,7 @@ function fixture(options = {}) {
   const config = Config(options.config ?? {});
   const handler = createSettingsHandler({
     ctx,
-    settings,
+    store,
     catalog,
     getConfig: () => config,
   });
@@ -124,14 +119,13 @@ test("buildSettingsPayload reports key source, revision and catalog", () => {
   process.env.COMMANDCODE_AUTH_FILE = "/nonexistent/commandcode-auth.json";
   try {
     const payload = buildSettingsPayload({
-      descriptor: { revision: 7, secrets: [{ path: ["apiKey"], set: false }] },
       models: [model("alpha", "Alpha"), model("beta", "Beta")],
       version: "v9",
       config: Config({ plan: "individual-go", hiddenModels: ["beta"] }),
       now: Date.parse("2026-11-27T00:00:00.000Z"),
     });
     assert.equal(payload.ok, true);
-    assert.equal(payload.revision, 7);
+    assert.equal(payload.revision, 0);
     assert.equal(payload.key.source, "none");
     assert.equal(payload.key.set, false);
     assert.equal(payload.catalog.total, 2);
@@ -151,7 +145,7 @@ test("GET settings returns the page payload", async () => {
   assert.equal(result.body.ok, true);
   assert.equal(result.body.catalog.total, 2);
   assert.equal(result.body.catalog.visible, 1);
-  assert.equal(result.body.revision, 5);
+  assert.equal(result.body.revision, 0);
 });
 
 test("POST settings persists hidden models and announces the catalog change", async () => {
@@ -162,9 +156,7 @@ test("POST settings persists hidden models and announces the catalog change", as
   });
   assert.equal(result.status, 200);
   assert.equal(result.body.ok, true);
-  assert.equal(calls.update[0], NAMESPACE);
-  assert.deepEqual(calls.update[1].hiddenModels, ["alpha"]);
-  assert.equal(calls.update[2], 5);
+  assert.deepEqual(calls.storePatch.hiddenModels, ["alpha"]);
   assert.deepEqual(calls.emits.at(-1), ["llm/models-updated", ROUTE]);
 });
 
@@ -175,7 +167,7 @@ test("POST settings refuses to hide every model", async () => {
   });
   assert.equal(result.status, 400);
   assert.equal(result.body.ok, false);
-  assert.equal(calls.update, null);
+  assert.equal(calls.storePatch, null);
 });
 
 test("POST refresh forces a catalog reload", async () => {

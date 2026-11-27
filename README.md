@@ -49,7 +49,7 @@ dsh plugin --profile <profile> add dsh-commandcode-go
 ```
 
 插件名就是 npm 包名。安装后重启或重载 profile，悬浮窗会随插件一起出现。
-如果需要固定版本，也可以用 `dsh plugin add dsh-commandcode-go@0.3.0`。
+如果需要固定版本，也可以用 `dsh plugin add dsh-commandcode-go@0.3.1`。
 
 本地目录安装方式适合改源码或离线环境。
 
@@ -147,9 +147,10 @@ Desktop 的 `desktop` profile 由 Electron 管理，`dsh plugin --profile deskto
   不需要重启 DSH。
 - **套餐与悬浮窗**：切换套餐（影响目录过滤）、开关用量悬浮窗、调整刷新间隔。
 
-保存走 DSH 的 settings 服务（仍写入当前 profile 的 patch），改完立即生效。生成式
-表单已被关闭；`baseURL`、`alphaVersion`、`models`、`retries` 等高级字段仍在
-profile patch 中手写（见下表）。
+设置保存在 `$DSH_HOME/dsh-commandcode-go.json`（默认 `~/.dsh/`，权限 0600），
+读取时覆盖到插件配置之上、立即生效，不写 profile patch。生成式插件表单已被关闭；
+`baseURL`、`alphaVersion`、`models`、`retries` 等高级字段仍在 profile patch 中手写
+（见下表），设置页没有覆盖的字段继续沿用 patch 的值。
 
 ## 用量悬浮窗
 

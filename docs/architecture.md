@@ -41,9 +41,11 @@ apply(ctx, config) {
 | `/dsh-commandcode-go/settings` | POST | 保存 apiKey / hiddenModels / plan / 悬浮窗设置 |
 | `/dsh-commandcode-go/models/refresh` | POST | `catalog.load({ force: true })` 并 emit `llm/models-updated` |
 
-写入通过 `ctx.settings.update(ns, patch, revision)`，因此仍然落在当前 profile 的
-patch 里；`ctx.settings.configure({ auto: false }, ctx.fiber)` 关掉生成式表单，让
-Command Code 页成为唯一入口。模型可见性由 `hiddenModels` 表达：`listModels()` 在
+写入走 `lib/store.js` 的 `$DSH_HOME/dsh-commandcode-go.json`（0600，原子替换）。
+插件行由 bundle patch 插入，不属于 profile 根 Include，`ctx.settings.update` 会以
+"No configurable plugin entry" 拒绝，所以不能复用 settings 服务；`getConfig()` 读取
+时把文件值合并到 profile 配置之上。`ctx.settings.configure({ auto: false }, ctx.fiber)`
+关掉生成式表单，让 Command Code 页成为唯一入口。模型可见性由 `hiddenModels` 表达：`listModels()` 在
 返回前过滤，新目录里的模型默认可见。
 
 ## 用量路由
