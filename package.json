@@ -1,6 +1,6 @@
 {
   "name": "dsh-commandcode-go",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Use a Command Code Go subscription from DeepSeek Harness through the Command Code CLI alpha transport. Unofficial; not affiliated with Command Code.",
   "type": "module",
   "main": "lib/index.js",
@@ -15,6 +15,7 @@
     "docs",
     "cordis.patch.yml",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {

@@ -25,11 +25,11 @@ window.__ModuleLoader__.load({
     const API_URL = '/dsh-commandcode-go/usage'
     const STORAGE_KEY = 'dsh-commandcode-go:usage-window:v1'
     const CARD_WIDTH = 268
-    const BUBBLE = 46
+    const BUBBLE = 62
     const MARGIN = 12
 
     const CSS = [
-      '.ccu-root{position:fixed;z-index:30;pointer-events:auto;touch-action:none;font-family:inherit;color:var(--dsw-alias-label-primary);-webkit-user-select:none;user-select:none}',
+      '.ccu-root{position:fixed;z-index:10010;pointer-events:auto;touch-action:none;font-family:inherit;color:var(--dsw-alias-label-primary);-webkit-user-select:none;user-select:none}',
       '.ccu-card{width:' + CARD_WIDTH + 'px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l1);border-radius:14px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 12px 32px rgba(0,0,0,.16),0 2px 6px rgba(0,0,0,.08);overflow:hidden}',
       '.ccu-head{display:flex;align-items:center;gap:7px;padding:8px 7px 8px 10px;cursor:grab;touch-action:none;background:var(--dsw-alias-bg-layer-2);border-bottom:1px solid var(--dsw-alias-border-l1)}',
       '.ccu-head:active{cursor:grabbing}',
@@ -70,8 +70,11 @@ window.__ModuleLoader__.load({
       '@keyframes ccu-pulse{0%,100%{opacity:.45}50%{opacity:.9}}',
       '.ccu-bubble{width:' + BUBBLE + 'px;height:' + BUBBLE + 'px;border-radius:50%;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);box-shadow:0 8px 24px rgba(0,0,0,.2),0 1px 3px rgba(0,0,0,.1);position:relative;display:flex;align-items:center;justify-content:center;cursor:grab;touch-action:none}',
       '.ccu-bubble:active{cursor:grabbing}',
-      '.ccu-ring{position:absolute;inset:0;border-radius:50%}',
-      '.ccu-bubble-core{position:relative;width:36px;height:36px;border-radius:50%;background:var(--dsw-alias-bg-layer-1);display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}',
+      '.ccu-mini-bars{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}',
+      '.ccu-tabs{display:flex;gap:4px;padding:8px 12px 0}',
+      '.ccu-tab{flex:1;border:0;border-radius:7px;padding:6px;background:transparent;color:inherit;font:inherit;font-size:11px;cursor:pointer}',
+      '.ccu-tab[aria-selected=true]{background:var(--dsw-alias-bg-layer-2);font-weight:600}',
+      '.ccu-bubble-core{position:relative;width:44px;height:30px;border-radius:50%;background:var(--dsw-alias-bg-layer-1);display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}',
     ].join('\n')
 
     function clamp(value, min, max) {
@@ -82,8 +85,8 @@ window.__ModuleLoader__.load({
       const vw = window.innerWidth || 0
       const vh = window.innerHeight || 0
       return {
-        x: clamp(x, MARGIN, Math.max(MARGIN, vw - width - MARGIN)),
-        y: clamp(y, MARGIN, Math.max(MARGIN, vh - height - MARGIN)),
+        x: clamp(Number.isFinite(x) ? x : vw - width - 28, MARGIN, Math.max(MARGIN, vw - width - MARGIN)),
+        y: clamp(Number.isFinite(y) ? y : 96, MARGIN, Math.max(MARGIN, vh - height - MARGIN)),
       }
     }
 
@@ -92,9 +95,10 @@ window.__ModuleLoader__.load({
         const raw = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || 'null')
         if (!raw || typeof raw !== 'object') return {}
         return {
-          x: Number.isFinite(Number(raw.x)) ? Number(raw.x) : null,
-          y: Number.isFinite(Number(raw.y)) ? Number(raw.y) : null,
+          x: typeof raw.x === 'number' && Number.isFinite(raw.x) ? raw.x : null,
+          y: typeof raw.y === 'number' && Number.isFinite(raw.y) ? raw.y : null,
           collapsed: raw.collapsed === true,
+          page: raw.page === 'api' ? 'api' : 'subscription',
         }
       } catch (error) {
         return {}
@@ -190,7 +194,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function UsageCard({ data, now, loading, error, refreshing, onRefresh, onCollapse, onStartDrag }) {
+    function UsageCard({ data, now, loading, error, refreshing, onRefresh, onCollapse, onStartDrag, page, onPage }) {
       const plan = data && data.plan
       const credits = data && data.credits
       const windows = (data && data.windows) || {}
@@ -204,7 +208,10 @@ window.__ModuleLoader__.load({
             ? periodEnd + '续费'
             : null
         : null
-      const usagePercent = credits ? credits.usagePercent : 0
+      const subscription = subscriptionBalance(data)
+      const isApi = page === 'api'
+      const usagePercent = subscription.usagePercent
+      const apiRemaining = credits ? credits.purchasedRemaining : 0
       const warn = usagePercent >= 90
 
       let body
@@ -223,26 +230,27 @@ window.__ModuleLoader__.load({
       } else {
         body = h('div', { className: 'ccu-body' },
           h('div', { className: 'ccu-hero' },
-            h('span', { className: 'ccu-amount' }, money(credits ? credits.totalRemaining : 0)),
-            h('span', { className: 'ccu-of' }, '剩余 / ' + money(credits ? credits.totalPool : 0)),
+            h('span', { className: 'ccu-amount' }, money(isApi ? apiRemaining : subscription.remaining)),
+            h('span', { className: 'ccu-of' }, isApi ? 'API 购买额度剩余' : subscription.total === null ? '订阅余额 / 总额未知' : '剩余 / ' + money(subscription.total)),
           ),
-          h('div', { className: 'ccu-track', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(usagePercent) },
+          !isApi && usagePercent !== null ? h('div', { className: 'ccu-track', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(usagePercent) },
             h('div', { className: 'ccu-fill' + (warn ? ' warn' : ''), style: { width: Math.max(usagePercent > 0 ? 2 : 0, usagePercent) + '%' } }),
-          ),
+          ) : null,
           h('div', { className: 'ccu-meta' },
-            h('span', null, '本期已用 ' + money(credits ? credits.used : 0)),
-            h('span', null, percent(usagePercent)),
+            h('span', null, isApi ? '赠送额度（另计）' : subscription.used === null ? '本期消耗未知' : '本期已用 ' + money(subscription.used)),
+            h('span', null, isApi ? money(credits ? credits.freeRemaining : 0) : usagePercent === null ? '—' : percent(usagePercent)),
           ),
-          h('div', { className: 'ccu-wins' },
+          !isApi && windows.limited ? h('div', { className: 'ccu-wins' },
             h(WindowRow, { label: '5 小时窗口', info: windows.fiveHour, now }),
             h(WindowRow, { label: '每周窗口', info: windows.weekly, now }),
-          ),
+          ) : null,
+          isApi ? h('div', { className: 'ccu-hint' }, '充值余额与订阅分开计量；API 独立累计消耗暂无数据。') : null,
           h('div', { className: 'ccu-foot' },
             h('div', { className: 'line' },
-              h('span', null, (usage.requests || 0) + ' 次请求'),
+              h('span', null, '账户合计 ' + (usage.requests || 0) + ' 次请求'),
               h('span', null, tokens(usage.totalTokens) + ' tokens'),
             ),
-            renewal ? h('div', { className: 'line' },
+            !isApi && renewal ? h('div', { className: 'line' },
               h('span', null, periodEnd ? periodEnd + '周期结束' : '订阅'),
               h('span', null, renewal),
             ) : null,
@@ -287,7 +295,42 @@ window.__ModuleLoader__.load({
             onClick: onCollapse,
           }, h(CollapseIcon)),
         ),
+        h('div', { className: 'ccu-tabs', role: 'tablist', 'aria-label': '用量类型' },
+          ['subscription', 'api'].map(id => h('button', { key: id, type: 'button', role: 'tab', className: 'ccu-tab', 'aria-selected': page === id, onClick: () => onPage(id) }, id === 'api' ? 'API / 按量' : '订阅'))),
         body,
+      )
+    }
+
+    function subscriptionBalance(data) {
+      if (data && data.balances) return data.balances.subscription
+      const remaining = data && data.credits ? data.credits.monthlyRemaining : 0
+      const total = data && data.plan && data.plan.status === 'active' && Number.isFinite(data.plan.monthlyCredits) ? data.plan.monthlyCredits : null
+      const used = total === null ? null : Math.max(0, total - remaining)
+      return { remaining, total, used, usagePercent: total > 0 ? clamp(used / total * 100, 0, 100) : null }
+    }
+
+    function miniHint(data, now) {
+      const balance = subscriptionBalance(data)
+      const lines = ['订阅剩余 ' + money(balance.remaining)]
+      const windows = data && data.windows
+      if (windows && windows.limited) {
+        for (const [label, info] of [['5 小时', windows.fiveHour], ['每周', windows.weekly]]) {
+          if (info) lines.push(label + '已用 ' + percent(info.percent) + ' · ' + money(info.used) + ' / ' + money(info.cap) + ' · ' + (countdown(info.resetAt, now, info.exceeded) || '未开始计时'))
+        }
+      }
+      return lines.join("\n")
+    }
+
+    function MiniBars({ windows }) {
+      return h('svg', { className: 'ccu-mini-bars', viewBox: '0 0 64 64', 'aria-hidden': true },
+        [['M 19 12 Q 32 4 45 12', windows.fiveHour], ['M 9 43 Q 32 67 55 43', windows.weekly]].map(([d, info], i) => {
+          if (!info) return null
+          const used = clamp(info.percent, 0, 100)
+          return h('g', { key: i },
+            h('path', { d, fill: 'none', stroke: '#d1d5db', strokeWidth: 5, strokeLinecap: 'round' }),
+            h('path', { d, fill: 'none', stroke: 'var(--dsw-alias-brand-primary, #6366f1)', strokeWidth: 5, strokeLinecap: 'round', pathLength: 100, strokeDasharray: (100 - used) + ' 100', strokeDashoffset: -used, opacity: used >= 100 ? 0 : 1 }),
+          )
+        }),
       )
     }
 
@@ -308,6 +351,8 @@ window.__ModuleLoader__.load({
       const [now, setNow] = useState(() => Date.now())
       const rootRef = useRef(null)
       const dragRef = useRef(null)
+      const [page, setPage] = useState(prefs.page === 'api' ? 'api' : 'subscription')
+      useEffect(() => () => { if (dragRef.current) dragRef.current.cancel() }, [])
 
       const currentSize = useCallback(() => {
         const el = rootRef.current
@@ -367,8 +412,8 @@ window.__ModuleLoader__.load({
       }, [currentSize])
 
       useEffect(() => {
-        savePrefs({ x: position.x, y: position.y, collapsed })
-      }, [position.x, position.y, collapsed])
+        savePrefs({ x: position.x, y: position.y, collapsed, page })
+      }, [position.x, position.y, collapsed, page])
 
       useEffect(() => {
         const frame = window.requestAnimationFrame(() => {
@@ -376,7 +421,7 @@ window.__ModuleLoader__.load({
           setPosition((current) => clampPosition(current.x, current.y, size.width, size.height))
         })
         return () => window.cancelAnimationFrame(frame)
-      }, [collapsed, currentSize])
+      }, [collapsed, page, data, loading, error, currentSize])
 
       // Drag from anywhere on the card (controls opt out with
       // [data-ccu-no-drag]); window-level listeners survive pointer capture
@@ -386,6 +431,7 @@ window.__ModuleLoader__.load({
         const target = event.target
         if (target && typeof target.closest === 'function'
           && target.closest('button, a, input, select, textarea, [data-ccu-no-drag]')) return
+        if (dragRef.current) dragRef.current.cancel()
         const drag = {
           id: event.pointerId,
           sx: event.clientX,
@@ -418,28 +464,31 @@ window.__ModuleLoader__.load({
           if (upEvent && upEvent.pointerId !== undefined && upEvent.pointerId !== drag.id) return
           window.removeEventListener('pointermove', onMove, true)
           window.removeEventListener('pointerup', finish, true)
-          window.removeEventListener('pointercancel', finish, true)
+          window.removeEventListener('pointercancel', cancel, true)
+          window.removeEventListener('blur', cancel)
+          handle.removeEventListener('lostpointercapture', cancel)
           if (document.body) document.body.style.userSelect = previousSelect
-          try { if (handle && handle.releasePointerCapture) handle.releasePointerCapture(drag.id) } catch (failure) { /* already released */ }
           if (dragRef.current !== drag) return
           dragRef.current = null
+          try { if (handle && handle.releasePointerCapture) handle.releasePointerCapture(drag.id) } catch (failure) { /* already released */ }
           const size = currentSize()
           setPosition((current) => clampPosition(current.x, current.y, size.width, size.height))
-          if (!drag.moved && drag.toggleOnClick) setCollapsed(false)
+          if (upEvent && upEvent.type === 'pointerup' && !drag.moved && drag.toggleOnClick) setCollapsed(false)
         }
 
+        const cancel = () => finish()
+        drag.cancel = cancel
+        handle.addEventListener('lostpointercapture', cancel)
+        window.addEventListener('blur', cancel)
         window.addEventListener('pointermove', onMove, true)
         window.addEventListener('pointerup', finish, true)
-        window.addEventListener('pointercancel', finish, true)
+        window.addEventListener('pointercancel', cancel, true)
       }, [position.x, position.y, collapsed, currentSize])
 
       const widgetEnabled = data ? data.widgetEnabled !== false : true
       if (!widgetEnabled) return null
 
-      const usagePercent = data && data.credits ? data.credits.usagePercent : 0
-      const ring = usagePercent >= 100
-        ? '#e5484d'
-        : 'var(--dsw-alias-brand-primary)'
+      const usagePercent = subscriptionBalance(data).usagePercent
 
       return h(React.Fragment, null,
         h('style', { 'data-ccu-style': 'true' }, CSS),
@@ -453,7 +502,7 @@ window.__ModuleLoader__.load({
                 className: 'ccu-bubble',
                 role: 'button',
                 tabIndex: 0,
-                title: 'Command Code 用量',
+                title: page === 'api' ? 'API 剩余 ' + money(data && data.credits ? data.credits.purchasedRemaining : 0) : miniHint(data, now),
                 'aria-label': '展开 Command Code 用量',
                 onPointerDown: startDrag,
                 onClick: (event) => {
@@ -467,13 +516,8 @@ window.__ModuleLoader__.load({
                   }
                 },
               },
-                h('div', {
-                  className: 'ccu-ring',
-                  style: {
-                    background: 'conic-gradient(' + ring + ' ' + Math.round(usagePercent * 3.6) + 'deg, color-mix(in srgb,var(--dsw-alias-label-primary) 12%,transparent) 0deg)',
-                  },
-                }),
-                h('div', { className: 'ccu-bubble-core' }, percent(usagePercent)),
+                page === 'subscription' && data && data.windows && data.windows.limited ? h(MiniBars, { windows: data.windows }) : null,
+                h('div', { className: 'ccu-bubble-core' }, loading || error ? '—' : page === 'api' ? money(data && data.credits ? data.credits.purchasedRemaining : 0) : usagePercent === null ? '—' : percent(usagePercent)),
               )
             : h(UsageCard, {
                 data,
@@ -484,6 +528,8 @@ window.__ModuleLoader__.load({
                 onRefresh: () => refresh(false),
                 onCollapse: () => setCollapsed(true),
                 onStartDrag: startDrag,
+                page,
+                onPage: setPage,
               }),
         ),
       )

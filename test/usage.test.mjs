@@ -154,8 +154,69 @@ test("projectUsage falls back to spend + remaining without an active plan", () =
     { now: Date.parse("2026-11-08T04:00:00.000Z") },
   );
   assert.equal(view.plan.status, "canceled");
+  assert.equal(view.balances.subscription.total, null);
+  assert.equal(view.balances.subscription.used, null);
+  assert.equal(view.balances.subscription.usagePercent, null);
   assert.ok(Math.abs(view.credits.totalPool - (0.1204 + 9.886072866)) < 1e-9);
   assert.equal(view.plan.daysLeft, null);
+});
+
+test("API top-ups do not change the subscription balance or percentage", () => {
+  const raw = { credits: CREDITS, subscription: SUBSCRIPTION, summary: SUMMARY };
+  const before = projectUsage(raw);
+  const after = projectUsage({
+    ...raw,
+    credits: {
+      ...CREDITS,
+      credits: { ...CREDITS.credits, purchasedCredits: 100, freeCredits: 5 },
+    },
+    summary: { ...SUMMARY, totalCost: 999 },
+  });
+  assert.deepEqual(after.balances.subscription, before.balances.subscription);
+  assert.equal(after.balances.subscription.remaining, 9.886072866);
+  assert.equal(after.balances.subscription.total, 10);
+  assert.ok(Math.abs(after.balances.subscription.used - 0.113927134) < 1e-9);
+  assert.ok(Math.abs(after.balances.subscription.usagePercent - 1.13927134) < 1e-6);
+  assert.deepEqual(after.balances.api, { purchasedRemaining: 100, freeRemaining: 5 });
+  assert.equal(after.usage.totalCost, 999);
+  assert.equal(after.credits.totalRemaining, 114.886072866);
+});
+
+test("subscription total stays at the known plan allowance when remaining exceeds it", () => {
+  const view = projectUsage({
+    credits: { credits: { monthlyCredits: 12, purchasedCredits: 5 } },
+    subscription: SUBSCRIPTION,
+  });
+  assert.deepEqual(view.balances.subscription, {
+    remaining: 12, total: 10, used: 0, usagePercent: 0,
+  });
+});
+
+test("no subscription leaves its total and percentage unknown without inferring API spend", () => {
+  const view = projectUsage({
+    credits: { credits: { monthlyCredits: 0, purchasedCredits: 15, freeCredits: 2 } },
+    subscription: { data: null },
+    summary: SUMMARY,
+  });
+  assert.equal(view.plan, null);
+  assert.deepEqual(view.balances.subscription, {
+    remaining: 0, total: null, used: null, usagePercent: null,
+  });
+  assert.deepEqual(view.balances.api, { purchasedRemaining: 15, freeRemaining: 2 });
+  assert.equal(view.usage.totalCost, SUMMARY.totalCost);
+});
+
+test("unknown active plans do not derive a subscription allowance from the summary", () => {
+  const view = projectUsage({
+    credits: CREDITS,
+    subscription: { data: { status: "active", planId: "unknown-plan" } },
+    summary: { ...SUMMARY, totalCost: 100 },
+  });
+  assert.equal(view.plan, null);
+  assert.deepEqual(view.balances.subscription, {
+    remaining: 9.886072866, total: null, used: null, usagePercent: null,
+  });
+  assert.deepEqual(view.balances.api, { purchasedRemaining: 0, freeRemaining: 0 });
 });
 
 test("fetchUsage calls the alpha endpoints with the resolved key", async () => {

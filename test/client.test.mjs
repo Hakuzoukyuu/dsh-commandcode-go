@@ -131,10 +131,127 @@ function textOf(node) {
   return own.concat(textOf(node.children)).join(" ");
 }
 
+
+function nodesOf(node, predicate) {
+  if (Array.isArray(node)) return node.flatMap((child) => nodesOf(child, predicate));
+  if (!node || typeof node !== "object") return [];
+  return (predicate(node) ? [node] : []).concat(nodesOf(node.children, predicate));
+}
+
+function byClass(tree, name) {
+  return nodesOf(tree, (node) => node.props?.className?.split(" ").includes(name));
+}
+
+function assertFinitePosition(tree) {
+  const [root] = byClass(tree, "ccu-root");
+  assert.ok(root, "usage overlay must render");
+  for (const coordinate of [root.props.style.left, root.props.style.top]) {
+    assert.match(coordinate, /^-?\d+(?:\.\d+)?px$/);
+    assert.ok(Number.isFinite(Number.parseFloat(coordinate)), coordinate);
+  }
+}
+
+test("widget without saved preferences starts at finite default coordinates", async () => {
+  const { registration } = await render({ 3: sampleView(), 5: false });
+  const tree = registration.component();
+  assertFinitePosition(tree);
+  assert.deepEqual(byClass(tree, "ccu-root")[0].props.style, { left: "984px", top: "96px" });
+});
+
+for (const [name, raw] of [
+  ["malformed JSON", "{broken"],
+  ["null preferences", "null"],
+  ["invalid coordinate types", '{"x":"oops","y":{},"collapsed":"yes","page":"invalid"}'],
+  ["nonfinite coordinates", '{"x":1e999,"y":-1e999}'],
+]) {
+  test("widget renders with " + name, async () => {
+    const { registration } = await render({ 3: sampleView(), 5: false }, (browser) => {
+      browser.localStorage.setItem("dsh-commandcode-go:usage-window:v1", raw);
+    });
+    const tree = registration.component();
+    assertFinitePosition(tree);
+    assert.equal(byClass(tree, "ccu-amount")[0].children[0], "$9.87");
+  });
+}
+
+test("widget still renders when localStorage is unavailable", async () => {
+  const { registration } = await render({ 3: sampleView(), 5: false }, (browser) => {
+    delete browser.localStorage;
+  });
+  assertFinitePosition(registration.component());
+});
+
+function mixedBalanceView() {
+  const view = sampleView();
+  view.credits = {
+    ...view.credits,
+    monthlyRemaining: 7.5,
+    purchasedRemaining: 42.25,
+    freeRemaining: 3,
+    totalRemaining: 52.75,
+    totalPool: 100,
+    used: 47.25,
+    usagePercent: 47.25,
+  };
+  view.windows.fiveHour = { ...view.windows.fiveHour, used: 0.75, percent: 25 };
+  view.windows.weekly = { ...view.windows.weekly, used: 3.6, percent: 60 };
+  return view;
+}
+
+test("API page shows purchased balance separately and hides subscription windows", async () => {
+  const { registration } = await render({ 3: mixedBalanceView(), 5: false, 10: "api" });
+  const tree = registration.component();
+  const body = byClass(tree, "ccu-body")[0];
+  const text = textOf(body);
+  assert.equal(byClass(tree, "ccu-amount")[0].children[0], "$42.25");
+  assert.ok(text.includes("API 购买额度剩余"), text);
+  assert.ok(text.includes("赠送额度（另计）"), text);
+  assert.ok(text.includes("$3.00"), text);
+  assert.ok(!text.includes("$52.75"), text);
+  assert.ok(!text.includes("$7.50"), text);
+  assert.ok(!text.includes("5 小时窗口"), text);
+  assert.ok(!text.includes("每周窗口"), text);
+  assert.equal(nodesOf(body, (node) => node.props?.role === "progressbar").length, 0);
+});
+
+test("subscription mini widget shows subscription percent and short upper / long lower SVG bars", async () => {
+  const { registration } = await render({ 2: true, 3: mixedBalanceView(), 5: false, 10: "subscription" });
+  const tree = registration.component();
+  assert.equal(byClass(tree, "ccu-bubble-core")[0].children[0], "25%");
+  const bubble = byClass(tree, "ccu-bubble")[0];
+  assert.ok(bubble.props.title.includes("订阅剩余 $7.50"), bubble.props.title);
+  assert.ok(!bubble.props.title.includes("$42.25"), bubble.props.title);
+  const [svg] = byClass(tree, "ccu-mini-bars");
+  assert.equal(svg.kind, "svg");
+  const bars = nodesOf(svg, (node) => node.kind === "g");
+  assert.equal(bars.length, 2);
+  const geometry = bars.map((bar) => {
+    const paths = nodesOf(bar, (node) => node.kind === "path");
+    assert.equal(paths.length, 2, "each bar has a track and remaining segment");
+    assert.equal(paths[0].props.d, paths[1].props.d);
+    return paths[0].props.d.match(/-?\d+(?:\.\d+)?/g).map(Number);
+  });
+  const [upper, lower] = geometry;
+  assert.ok(Math.max(upper[1], upper[3], upper[5]) < Math.min(lower[1], lower[3], lower[5]));
+  assert.ok(Math.abs(upper[4] - upper[0]) < Math.abs(lower[4] - lower[0]));
+  const segments = nodesOf(svg, (node) => node.kind === "path" && node.props.pathLength === 100);
+  assert.deepEqual(segments.map((node) => node.props.strokeDasharray), ["75 100", "40 100"]);
+  assert.deepEqual(segments.map((node) => node.props.strokeDashoffset), [-25, -60]);
+});
+
+test("API mini widget shows purchased amount without subscription SVG bars", async () => {
+  const { registration } = await render({ 2: true, 3: mixedBalanceView(), 5: false, 10: "api" });
+  const tree = registration.component();
+  assert.equal(byClass(tree, "ccu-bubble-core")[0].children[0], "$42.25");
+  assert.equal(byClass(tree, "ccu-bubble")[0].props.title, "API 剩余 $42.25");
+  assert.equal(byClass(tree, "ccu-mini-bars").length, 0);
+});
+
 let renderSeq = 0;
 
-async function render(values) {
+async function render(values, configureWindow = () => {}) {
   const captured = installWindow();
+  configureWindow(window);
   await import(`../client.js?smoke=${++renderSeq}`);
   assert.ok(captured.options, "bundle did not call __ModuleLoader__.load");
   assert.equal(captured.options.id, "dsh-commandcode-go");

@@ -78,6 +78,11 @@ apply(ctx, config) {
 `totalPool = max(planCredits, monthlyRemaining) + purchased + free`，否则
 `totalSpent + totalRemaining`；`used = totalPool - totalRemaining`。
 
+新版另有 `balances.subscription = { remaining, total, used, usagePercent }` 和
+`balances.api = { purchasedRemaining, freeRemaining }`。订阅总额仅采用已知有效套餐额度，
+未知时总额、已用量与百分比为 `null`。购买和赠送余额不影响订阅百分比，
+账户 `usage.totalCost` 不能用于推算 API 独立消耗。旧 `credits` 字段保留兼容。
+
 ## Client 半边（`client.js`）
 
 - 声明在 `package.json` 的 `dsh.client`：`{ "platform": "web", "immediately": true }`，
@@ -91,9 +96,10 @@ apply(ctx, config) {
   - 拖动：在卡片上 `pointerdown`，之后在 `window` 上监听 `pointermove` / `pointerup`，
     因此拖动不受 overlay 的 pointer-events 规则和 pointer capture 丢失影响；
     `button` / `a` / `[data-ccu-no-drag]` 不触发拖动。
-  - 折叠：展开态是 268px 卡片，折叠态是 46px 圆球，圆环用 conic-gradient 表示额度占比。
+  - 分页：订阅与 API / 按量分开展示；订阅使用 `balances.subscription`，API 展示购买余额、赠送另列。
+  - 折叠：展开态是 268px 卡片，折叠态是 62px 圆球。订阅用上短下长 SVG 弧线分别展示五小时和周限额，浅灰为已用，主题色为剩余；中央为本期订阅已用百分比。API 中央为购买额度余额。
   - 位置：`position: fixed`，拖动和窗口 resize 时都会 clamp 到视口内；
-    位置/折叠状态写入 `localStorage` 的 `dsh-commandcode-go:usage-window:v1`。
+    位置/折叠状态/所选页签写入 `localStorage` 的 `dsh-commandcode-go:usage-window:v1`。缺失或损坏坐标回退到有效默认值；页签、数据与加载状态变化也会重新测量尺寸。
   - 数据：挂载时拉一次，之后按 `usageRefreshSeconds` 轮询；顶部按钮可手动刷新。
 - 样式全部使用 `--dsw-alias-*` 主题变量；类名 `ccu-` / `ccs-` 前缀，避免污染宿主。
 - 设置页注册在 `settings.section`，通过 `/dsh-commandcode-go/settings` 读取和保存；
