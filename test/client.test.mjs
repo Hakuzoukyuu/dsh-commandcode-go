@@ -232,8 +232,14 @@ test("subscription mini widget shows subscription percent and short upper / long
     return paths[0].props.d.match(/-?\d+(?:\.\d+)?/g).map(Number);
   });
   const [upper, lower] = geometry;
-  assert.ok(Math.max(upper[1], upper[3], upper[5]) < Math.min(lower[1], lower[3], lower[5]));
-  assert.ok(Math.abs(upper[4] - upper[0]) < Math.abs(lower[4] - lower[0]));
+  for (const arc of geometry) {
+    assert.deepEqual(arc.slice(2, 5), [24, 24, 0]);
+    for (const [x, y] of [[arc[0], arc[1]], [arc[7], arc[8]]]) {
+      assert.ok(Math.abs(Math.hypot(x - 32, y - 32) - 24) < 0.001);
+    }
+  }
+  assert.deepEqual(upper.slice(5, 7), [0, 1], "upper arc takes the short path");
+  assert.deepEqual(lower.slice(5, 7), [1, 1], "lower arc takes the long path");
   const segments = nodesOf(svg, (node) => node.kind === "path" && node.props.pathLength === 100);
   assert.deepEqual(segments.map((node) => node.props.strokeDasharray), ["75 100", "40 100"]);
   assert.deepEqual(segments.map((node) => node.props.strokeDashoffset), [-25, -60]);

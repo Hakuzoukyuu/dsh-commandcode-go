@@ -57,6 +57,7 @@ test("provider metadata and retry policy have the DSH 0.2.1 shape", () => {
   assert.equal(policy.jitterRatio, 0.1);
   assert.ok(policy.retryableCodes.includes("STREAM_CLOSED"));
   assert.ok(!policy.retryableCodes.includes("ABORTED"));
+  assert.ok(!policy.retryableCodes.includes("CONTENT_FILTER"));
 });
 
 test("resolveModel reports context, modalities, and a capped default", async () => {

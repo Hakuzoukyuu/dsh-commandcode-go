@@ -201,7 +201,7 @@ test("streamAlpha reports an empty response as a failure", async () => {
       url: "https://example.test/alpha/generate",
       headers: {},
       body: {},
-      fetchImpl: async () => responseFrom([{ type: "finish", finishReason: "stop" }]),
+      fetchImpl: async () => responseFrom([{ type: "finish" }]),
     }),
   );
   assert.deepEqual(chunks[0].reason, {
@@ -222,6 +222,189 @@ test("streamAlpha rejects a stream without finish", async () => {
       // Drain.
     }
   }, /alpha transport ended without a finish event/);
+});
+
+async function streamEvents(events) {
+  return collect(streamAlpha({
+    url: "https://example.test/alpha/generate",
+    headers: {},
+    body: {},
+    fetchImpl: async () => responseFrom(events),
+  }));
+}
+
+function finalFailure(chunks) {
+  const finish = chunks.at(-1);
+  assert.equal(finish.type, "finish");
+  assert.equal(finish.reason.kind, "error");
+  return finish.reason.failure;
+}
+
+test("streamAlpha reports the observed Vertex prohibited-content finish instead of EMPTY_RESPONSE", async () => {
+  const chunks = await streamEvents([
+    {
+      type: "finish-step",
+      finishReason: "content-filter",
+      rawFinishReason: "PROHIBITED_CONTENT",
+      providerMetadata: { vertex: { promptFeedback: { blockReason: "PROHIBITED_CONTENT" } } },
+      usage: { inputTokens: 18, outputTokens: 0 },
+    },
+    { type: "finish", finishReason: "other" },
+  ]);
+  const failure = finalFailure(chunks);
+  assert.equal(failure.code, "CONTENT_FILTER");
+  assert.match(failure.message, /PROHIBITED_CONTENT/);
+  assert.equal(failure.diagnostics.finishReason, "content-filter");
+  assert.equal(failure.diagnostics.rawFinishReason, "PROHIBITED_CONTENT");
+  assert.equal(failure.diagnostics.promptBlockReason, "PROHIBITED_CONTENT");
+});
+
+test("streamAlpha preserves early safety signals across absent and generic final reasons", async (t) => {
+  for (const rawFinishReason of ["SAFETY", "PROHIBITED_CONTENT", "RECITATION", "IMAGE_SAFETY", "SPII", "BLOCKLIST"]) {
+    for (const finishReason of [undefined, "other"]) {
+      await t.test(rawFinishReason + " followed by " + String(finishReason), async () => {
+        const failure = finalFailure(await streamEvents([
+          { type: "finish-step", rawFinishReason },
+          { type: "finish", ...(finishReason === undefined ? {} : { finishReason }) },
+        ]));
+        assert.equal(failure.code, "CONTENT_FILTER");
+        assert.match(failure.message, new RegExp(rawFinishReason));
+        assert.equal(failure.diagnostics.rawFinishReason, rawFinishReason);
+      });
+    }
+  }
+});
+
+test("streamAlpha recognizes content-filter and supported prompt feedback locations", async (t) => {
+  const cases = [
+    { finishReason: "content-filter" },
+    { promptFeedback: { blockReason: "SAFETY" } },
+    { providerMetadata: { vertex: { promptFeedback: { blockReason: "BLOCKLIST" } } } },
+    { providerMetadata: { google: { promptFeedback: { blockReason: "PROHIBITED_CONTENT" } } } },
+  ];
+  for (const fields of cases) {
+    await t.test(JSON.stringify(fields), async () => {
+      const failure = finalFailure(await streamEvents([{ type: "finish-step", ...fields }, { type: "finish" }]));
+      assert.equal(failure.code, "CONTENT_FILTER");
+      assert.match(failure.message, /content-filter|SAFETY|BLOCKLIST|PROHIBITED_CONTENT/);
+    });
+  }
+});
+
+test("streamAlpha still fails a filtered completion after receiving text", async () => {
+  const chunks = await streamEvents([
+    { type: "text-delta", text: "partial answer" },
+    { type: "finish-step", finishReason: "content-filter", rawFinishReason: "SAFETY" },
+    { type: "finish" },
+  ]);
+  assert.ok(chunks.some((chunk) => chunk.type === "text-delta"));
+  assert.equal(finalFailure(chunks).code, "CONTENT_FILTER");
+});
+
+test("streamAlpha keeps ordinary STOP text and tool responses successful", async (t) => {
+  const cases = [
+    { events: [{ type: "text-delta", text: "hello" }], finishReason: "stop", kind: "stop" },
+    { events: [{ type: "tool-call", id: "call_stop", toolName: "read", input: { path: "a" } }], finishReason: "tool-calls", kind: "tool-calls" },
+  ];
+  for (const { events, finishReason, kind } of cases) {
+    await t.test(kind, async () => {
+      const chunks = await streamEvents([
+        ...events,
+        { type: "finish-step", finishReason, rawFinishReason: "STOP", promptFeedback: { blockReason: "BLOCK_REASON_UNSPECIFIED" } },
+        { type: "finish", finishReason },
+      ]);
+      assert.deepEqual(chunks.at(-1).reason, { kind });
+    });
+  }
+});
+
+test("streamAlpha retains STOP diagnostics on an empty response", async () => {
+  assert.deepEqual(finalFailure(await streamEvents([{ type: "finish", finishReason: "stop" }])), {
+    message: "Command Code returned an empty response",
+    code: "EMPTY_RESPONSE",
+    diagnostics: { finishReason: "stop" },
+  });
+});
+
+test("streamAlpha recognizes snake_case finish and prompt feedback fields", async () => {
+  const failure = finalFailure(await streamEvents([
+    {
+      type: "finish-step",
+      finish_reason: "content-filter",
+      raw_finish_reason: "PROHIBITED_CONTENT",
+      provider_metadata: { google: { prompt_feedback: { block_reason: "PROHIBITED_CONTENT" } } },
+    },
+    { type: "finish", finish_reason: "other" },
+  ]));
+  assert.equal(failure.code, "CONTENT_FILTER");
+  assert.deepEqual(failure.diagnostics, {
+    finishReason: "content-filter",
+    rawFinishReason: "PROHIBITED_CONTENT",
+    promptBlockReason: "PROHIBITED_CONTENT",
+  });
+});
+
+test("streamAlpha retains MAX_TOKENS diagnostics without classifying it as content filtering", async () => {
+  const failure = finalFailure(await streamEvents([
+    { type: "finish-step", finishReason: "length", rawFinishReason: "MAX_TOKENS" },
+    { type: "finish" },
+  ]));
+  assert.equal(failure.code, "EMPTY_RESPONSE");
+  assert.equal(failure.diagnostics.rawFinishReason, "MAX_TOKENS");
+});
+
+test("streamAlpha exposes only whitelisted diagnostics from provider metadata", async () => {
+  const secret = "private-original-prompt-and-provider-message";
+  const failure = finalFailure(await streamEvents([
+    {
+      type: "finish-step",
+      finishReason: "content-filter",
+      rawFinishReason: "SAFETY",
+      promptFeedback: { blockReason: "SAFETY", blockReasonMessage: secret },
+      providerMetadata: {
+        vertex: {
+          promptFeedback: { blockReason: "SAFETY", blockReasonMessage: secret },
+          safetyRatings: [{ category: "HARM_CATEGORY_DANGEROUS_CONTENT", probability: "HIGH", blocked: true, arbitraryText: secret }],
+          originalPrompt: secret,
+        },
+        google: { arbitraryText: secret },
+        arbitraryText: secret,
+      },
+    },
+    { type: "finish" },
+  ]));
+  assert.equal(failure.code, "CONTENT_FILTER");
+  assert.ok(failure.diagnostics);
+  const serialized = JSON.stringify(failure);
+  assert.ok(!serialized.includes(secret));
+  assert.ok(!serialized.includes("providerMetadata"));
+  assert.ok(!serialized.includes("blockReasonMessage"));
+});
+
+test("streamAlpha does not echo arbitrary diagnostic strings", async () => {
+  const secret = "private-unrecognized-value";
+  const failure = finalFailure(await streamEvents([
+    { type: "finish-step", finishReason: secret, rawFinishReason: secret, promptFeedback: { blockReason: secret } },
+    { type: "finish" },
+  ]));
+  assert.ok(!JSON.stringify(failure).includes(secret));
+});
+
+test("streamAlpha preserves explicit provider errors over earlier safety signals", async (t) => {
+  const explicitError = { message: "original provider failure", code: "CUSTOM_PROVIDER_ERROR" };
+  for (const event of [
+    { type: "error", error: explicitError },
+    { type: "finish", finishReason: "error", error: explicitError },
+  ]) {
+    await t.test(event.type, async () => {
+      const failure = finalFailure(await streamEvents([
+        { type: "finish-step", finishReason: "content-filter", rawFinishReason: "SAFETY" },
+        event,
+      ]));
+      assert.equal(failure.code, explicitError.code);
+      assert.equal(failure.message, explicitError.message);
+    });
+  }
 });
 
 test("streamAlpha classifies an HTTP 401 as AUTH", async () => {

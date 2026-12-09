@@ -74,7 +74,7 @@ window.__ModuleLoader__.load({
       '.ccu-tabs{display:flex;gap:4px;padding:8px 12px 0}',
       '.ccu-tab{flex:1;border:0;border-radius:7px;padding:6px;background:transparent;color:inherit;font:inherit;font-size:11px;cursor:pointer}',
       '.ccu-tab[aria-selected=true]{background:var(--dsw-alias-bg-layer-2);font-weight:600}',
-      '.ccu-bubble-core{position:relative;width:44px;height:30px;border-radius:50%;background:var(--dsw-alias-bg-layer-1);display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}',
+      '.ccu-bubble-core{position:relative;width:44px;height:30px;background:transparent;display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}',
     ].join('\n')
 
     function clamp(value, min, max) {
@@ -323,7 +323,9 @@ window.__ModuleLoader__.load({
 
     function MiniBars({ windows }) {
       return h('svg', { className: 'ccu-mini-bars', viewBox: '0 0 64 64', 'aria-hidden': true },
-        [['M 19 12 Q 32 4 45 12', windows.fiveHour], ['M 9 43 Q 32 67 55 43', windows.weekly]].map(([d, info], i) => {
+        // Shared center (32, 32), radius 24. Leave 30-degree gaps so round caps
+        // still have a clearly visible separation at the actual floating-button size.
+        [['M 12.340 18.234 A 24 24 0 0 1 51.660 18.234', windows.fiveHour], ['M 55.909 29.908 A 24 24 0 1 1 8.091 29.908', windows.weekly]].map(([d, info], i) => {
           if (!info) return null
           const used = clamp(info.percent, 0, 100)
           return h('g', { key: i },
