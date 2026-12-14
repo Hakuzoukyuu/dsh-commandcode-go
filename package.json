@@ -1,6 +1,6 @@
 {
   "name": "dsh-commandcode-go",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Use a Command Code Go subscription from DeepSeek Harness through the Command Code CLI alpha transport. Unofficial; not affiliated with Command Code.",
   "type": "module",
   "main": "lib/index.js",
@@ -30,7 +30,7 @@
     "llm"
   ],
   "engines": {
-    "dsh": ">=0.2.1-rc.2 <0.3.0-0",
+    "dsh": ">=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-rc.2 <0.4.0-0",
     "node": ">=20"
   },
   "dsh": {

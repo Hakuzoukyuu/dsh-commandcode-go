@@ -148,6 +148,84 @@ test("collectImages rejects images when the attachment service is absent", async
   );
 });
 
+test("collectImages passes DSH 0.3 image byte limits and keeps the legacy field", async () => {
+  const model = normalizeModel({
+    id: "vision",
+    name: "Vision",
+    context_length: 100000,
+    inputModalities: ["text", "image"],
+    minimumPlan: "individual-go",
+  });
+  let captured;
+  const images = await collectImages({
+    messages: [
+      {
+        role: "user",
+        content: [
+          {
+            type: "image",
+            attachment: {
+              attachmentId: "img_1",
+              mediaType: "image/png",
+              bytes: 100,
+              width: 3000,
+              height: 1000,
+            },
+          },
+        ],
+      },
+    ],
+    info: model,
+    attachments: {
+      readImageRequest: async (ref, target) => {
+        captured = { ref, target };
+        return { data: new Uint8Array([1, 2, 3]), mediaType: "image/webp" };
+      },
+    },
+  });
+  assert.equal(captured.ref.attachmentId, "img_1");
+  assert.deepEqual(captured.target, {
+    width: 1568,
+    height: 523,
+    maxImageBytes: 1024 * 1024,
+    imageTargetBytes: 1024 * 1024,
+    maxBytes: 1024 * 1024,
+  });
+  assert.equal(images.size, 1);
+  assert.equal(images.get("img_1").mediaType, "image/webp");
+  assert.deepEqual([...images.get("img_1").data], [1, 2, 3]);
+});
+
+test("collectImages uses default dimensions when a ref has no size", async () => {
+  const model = normalizeModel({
+    id: "vision",
+    name: "Vision",
+    context_length: 100000,
+    inputModalities: ["text", "image"],
+    minimumPlan: "individual-go",
+  });
+  let target;
+  await collectImages({
+    messages: [
+      { role: "user", content: [{ type: "image", attachment: { attachmentId: "img_2" } }] },
+    ],
+    info: model,
+    attachments: {
+      readImageRequest: async (_ref, nextTarget) => {
+        target = nextTarget;
+        return { data: new Uint8Array([9]), mediaType: "image/png" };
+      },
+    },
+  });
+  assert.deepEqual(target, {
+    width: 1568,
+    height: 1568,
+    maxImageBytes: 1024 * 1024,
+    imageTargetBytes: 1024 * 1024,
+    maxBytes: 1024 * 1024,
+  });
+});
+
 test("prepareCall streams through the alpha endpoint and omits pinned temperature", async () => {
   const model = normalizeModel({
     id: "moonshotai/Kimi-K3.1-Pro",

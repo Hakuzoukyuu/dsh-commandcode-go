@@ -52,7 +52,7 @@ apply(ctx, config) {
 
 - 路径：`/dsh-commandcode-go/usage`
 - 方法：仅 `GET` / `HEAD`（`webServer` 的资源路由只接受这两种）
-- 认证：走 API key（Settings → 环境变量 `CMD_API_KEY` → `~/.commandcode/auth.json`）
+- 认证：DSH Web 路由沿用宿主登录会话（DSH 0.3 默认 required）；访问 Command Code 使用 API key（Settings → 环境变量 `CMD_API_KEY` → `~/.commandcode/auth.json`）
 - 缓存：成功 20 秒，失败 5 秒；缓存按插件实例保存
 - 失败形态：仍然返回 200 和可渲染的 `{ ok: false, error: { code, message } }`，
   并带上 `widgetEnabled` / `refreshSeconds`，方便 Client 决定显示还是隐藏
@@ -99,18 +99,20 @@ apply(ctx, config) {
   - 分页：订阅与 API / 按量分开展示；订阅使用 `balances.subscription`，API 展示购买余额、赠送另列。
   - 折叠：展开态是 268px 卡片，折叠态是 62px 圆球。订阅用上短下长 SVG 弧线分别展示五小时和周限额，浅灰为已用，主题色为剩余；中央为本期订阅已用百分比。API 中央为购买额度余额。
   - 位置：`position: fixed`，拖动和窗口 resize 时都会 clamp 到视口内；
-    位置/折叠状态/所选页签写入 `localStorage` 的 `dsh-commandcode-go:usage-window:v1`。缺失或损坏坐标回退到有效默认值；页签、数据与加载状态变化也会重新测量尺寸。
+    位置/折叠状态/所选页签写入 `localStorage` 的 `dsh-commandcode-go:usage-window:v1`。缺失或损坏坐标回退到有效默认值；页签、数据与加载状态变化也会重新测量尺寸。顶部避让高度 `usageTopInset` 由 Host 下发，clamp 时保证浮窗不进入标题栏拖动区。
   - 数据：挂载时拉一次，之后按 `usageRefreshSeconds` 轮询；顶部按钮可手动刷新。
+  - 同步：设置页保存后通过 `dsh-commandcode-go:widget-settings` 自定义事件通知浮窗，立即隐藏/显示或应用新的顶部避让高度。
 - 样式全部使用 `--dsw-alias-*` 主题变量；类名 `ccu-` / `ccs-` 前缀，避免污染宿主。
 - 设置页注册在 `settings.section`，通过 `/dsh-commandcode-go/settings` 读取和保存；
   Host 侧 `settings.configure({ auto: false })` 关掉生成式表单，模型可见性由
   `hiddenModels` 驱动 `listModels()` 的过滤；页面同时管理套餐、悬浮窗开关和刷新
-  间隔。
+  间隔与顶部避让高度。
 
 ## 测试
 
 - `test/config.test.mjs`：默认值、schema、secret/volatile。
 - `test/adapter.test.mjs` / `test/alpha.test.mjs` / `test/catalog.test.mjs`：传输与模型目录。
+- `test/adapter.test.mjs` 还覆盖 DSH 0.3 图片目标的 `maxImageBytes` / `imageTargetBytes` 字段。
 - `test/usage.test.mjs`：投影、窗口、重置时间、错误降级。
 - `test/index.test.mjs`：adapter 与用量路由注册、路由响应。
 - `test/settings.test.mjs`：key 来源、隐藏模型校验、设置读写与刷新路由。

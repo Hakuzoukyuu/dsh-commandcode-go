@@ -23,13 +23,16 @@ window.__ModuleLoader__.load({
     const useCallback = React.useCallback
 
     const API_URL = '/dsh-commandcode-go/usage'
+    const WIDGET_SETTINGS_EVENT = 'dsh-commandcode-go:widget-settings'
     const STORAGE_KEY = 'dsh-commandcode-go:usage-window:v1'
     const CARD_WIDTH = 268
     const BUBBLE = 62
     const MARGIN = 12
+    const TOP_INSET = { min: 40, max: 200, default: 56 }
+    const validTopInset = (value) => Number.isInteger(value) && value >= TOP_INSET.min && value <= TOP_INSET.max
 
     const CSS = [
-      '.ccu-root{position:fixed;z-index:10010;pointer-events:auto;touch-action:none;font-family:inherit;color:var(--dsw-alias-label-primary);-webkit-user-select:none;user-select:none}',
+      '.ccu-root{-webkit-app-region:no-drag;app-region:no-drag;position:fixed;z-index:10010;pointer-events:auto;touch-action:none;font-family:inherit;color:var(--dsw-alias-label-primary);-webkit-user-select:none;user-select:none}',
       '.ccu-card{width:' + CARD_WIDTH + 'px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l1);border-radius:14px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 12px 32px rgba(0,0,0,.16),0 2px 6px rgba(0,0,0,.08);overflow:hidden}',
       '.ccu-head{display:flex;align-items:center;gap:7px;padding:8px 7px 8px 10px;cursor:grab;touch-action:none;background:var(--dsw-alias-bg-layer-2);border-bottom:1px solid var(--dsw-alias-border-l1)}',
       '.ccu-head:active{cursor:grabbing}',
@@ -81,12 +84,15 @@ window.__ModuleLoader__.load({
       return Math.min(Math.max(value, min), max)
     }
 
-    function clampPosition(x, y, width, height) {
+    function clampPosition(x, y, width, height, topInset = TOP_INSET.default) {
       const vw = window.innerWidth || 0
       const vh = window.innerHeight || 0
+      // Keep saved positions and drag targets below the desktop title bar.
+      const maxY = Math.max(MARGIN, vh - height - MARGIN)
+      const minY = Math.min(topInset, maxY)
       return {
         x: clamp(Number.isFinite(x) ? x : vw - width - 28, MARGIN, Math.max(MARGIN, vw - width - MARGIN)),
-        y: clamp(Number.isFinite(y) ? y : 96, MARGIN, Math.max(MARGIN, vh - height - MARGIN)),
+        y: clamp(Number.isFinite(y) ? y : 96, minY, maxY),
       }
     }
 
@@ -364,16 +370,27 @@ window.__ModuleLoader__.load({
         }
       }, [collapsed])
 
+      const [widgetEnabled, setWidgetEnabled] = useState(null)
+      const [topInset, setTopInset] = useState(TOP_INSET.default)
+      const requestRef = useRef(null)
+      const suppressClick = useRef(false)
       const refresh = useCallback(async (silent) => {
+        requestRef.current?.abort()
+        const request = new AbortController()
+        requestRef.current = request
         if (!silent) setRefreshing(true)
         try {
           const response = await fetch(API_URL, {
             method: 'GET',
             headers: { accept: 'application/json' },
             cache: 'no-store',
+            signal: request.signal,
           })
           if (!response.ok) throw new Error('用量接口返回 HTTP ' + response.status)
           const body = await response.json()
+          if (request.signal.aborted) return
+          if (validTopInset(body?.usageTopInset)) setTopInset(body.usageTopInset)
+          if (typeof body?.widgetEnabled === 'boolean') setWidgetEnabled(body.widgetEnabled)
           if (!body || body.ok !== true) {
             setData(null)
             setError((body && body.error && body.error.message) || '暂时读不到用量。')
@@ -382,22 +399,44 @@ window.__ModuleLoader__.load({
             setError(null)
           }
         } catch (failure) {
-          setError(failure && failure.message ? failure.message : String(failure))
+          if (!request.signal.aborted) setError(failure && failure.message ? failure.message : String(failure))
         } finally {
-          setLoading(false)
-          setRefreshing(false)
+          if (requestRef.current === request) {
+            requestRef.current = null
+            setLoading(false)
+            setRefreshing(false)
+          }
         }
       }, [])
 
       useEffect(() => {
+        const onSettings = ({ detail }) => {
+          if (typeof detail?.enabled !== 'boolean') return
+          dragRef.current?.cancel()
+          if (validTopInset(detail.topInset)) setTopInset(detail.topInset)
+          setWidgetEnabled(detail.enabled)
+          if (detail.enabled) refresh(false)
+          else {
+            requestRef.current?.abort()
+            requestRef.current = null
+            setRefreshing(false)
+          }
+        }
+        window.addEventListener(WIDGET_SETTINGS_EVENT, onSettings)
         refresh(false)
+        return () => {
+          window.removeEventListener(WIDGET_SETTINGS_EVENT, onSettings)
+          requestRef.current?.abort()
+          requestRef.current = null
+        }
       }, [refresh])
 
       const intervalSeconds = (data && Number(data.refreshSeconds)) || 60
       useEffect(() => {
+        if (widgetEnabled === false) return
         const timer = window.setInterval(() => refresh(true), Math.max(15, intervalSeconds) * 1000)
         return () => window.clearInterval(timer)
-      }, [refresh, intervalSeconds])
+      }, [refresh, intervalSeconds, widgetEnabled])
 
       useEffect(() => {
         const timer = window.setInterval(() => setNow(Date.now()), 30000)
@@ -407,11 +446,11 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         const onResize = () => {
           const size = currentSize()
-          setPosition((current) => clampPosition(current.x, current.y, size.width, size.height))
+          setPosition((current) => clampPosition(current.x, current.y, size.width, size.height, topInset))
         }
         window.addEventListener('resize', onResize)
         return () => window.removeEventListener('resize', onResize)
-      }, [currentSize])
+      }, [currentSize, topInset])
 
       useEffect(() => {
         savePrefs({ x: position.x, y: position.y, collapsed, page })
@@ -420,10 +459,10 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         const frame = window.requestAnimationFrame(() => {
           const size = currentSize()
-          setPosition((current) => clampPosition(current.x, current.y, size.width, size.height))
+          setPosition((current) => clampPosition(current.x, current.y, size.width, size.height, topInset))
         })
         return () => window.cancelAnimationFrame(frame)
-      }, [collapsed, page, data, loading, error, currentSize])
+      }, [collapsed, page, data, loading, error, currentSize, topInset, widgetEnabled])
 
       // Drag from anywhere on the card (controls opt out with
       // [data-ccu-no-drag]); window-level listeners survive pointer capture
@@ -441,12 +480,13 @@ window.__ModuleLoader__.load({
           ox: position.x,
           oy: position.y,
           moved: false,
-          toggleOnClick: collapsed,
+          bubble: collapsed,
         }
         dragRef.current = drag
+        suppressClick.current = false
         const handle = event.currentTarget
         try { if (handle && handle.setPointerCapture) handle.setPointerCapture(event.pointerId) } catch (failure) { /* older engine */ }
-        event.preventDefault()
+        if (!drag.bubble) event.preventDefault()
         event.stopPropagation()
 
         const previousSelect = document.body ? document.body.style.userSelect : ''
@@ -459,7 +499,7 @@ window.__ModuleLoader__.load({
           if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true
           if (!drag.moved) return
           const size = currentSize()
-          setPosition(clampPosition(drag.ox + dx, drag.oy + dy, size.width, size.height))
+          setPosition(clampPosition(drag.ox + dx, drag.oy + dy, size.width, size.height, topInset))
         }
 
         const finish = (upEvent) => {
@@ -474,8 +514,8 @@ window.__ModuleLoader__.load({
           dragRef.current = null
           try { if (handle && handle.releasePointerCapture) handle.releasePointerCapture(drag.id) } catch (failure) { /* already released */ }
           const size = currentSize()
-          setPosition((current) => clampPosition(current.x, current.y, size.width, size.height))
-          if (upEvent && upEvent.type === 'pointerup' && !drag.moved && drag.toggleOnClick) setCollapsed(false)
+          setPosition((current) => clampPosition(current.x, current.y, size.width, size.height, topInset))
+          if (drag.bubble) suppressClick.current = drag.moved || upEvent?.type !== 'pointerup'
         }
 
         const cancel = () => finish()
@@ -485,10 +525,9 @@ window.__ModuleLoader__.load({
         window.addEventListener('pointermove', onMove, true)
         window.addEventListener('pointerup', finish, true)
         window.addEventListener('pointercancel', cancel, true)
-      }, [position.x, position.y, collapsed, currentSize])
+      }, [position.x, position.y, collapsed, currentSize, topInset])
 
-      const widgetEnabled = data ? data.widgetEnabled !== false : true
-      if (!widgetEnabled) return null
+      if ((widgetEnabled ?? data?.widgetEnabled) === false) return null
 
       const usagePercent = subscriptionBalance(data).usagePercent
 
@@ -508,8 +547,8 @@ window.__ModuleLoader__.load({
                 'aria-label': '展开 Command Code 用量',
                 onPointerDown: startDrag,
                 onClick: (event) => {
-                  if (dragRef.current) return
-                  if (event.detail === 0) setCollapsed(false)
+                  if (event.detail !== 0 && (dragRef.current?.moved || suppressClick.current)) return
+                  setCollapsed(false)
                 },
                 onKeyDown: (event) => {
                   if (event.key === 'Enter' || event.key === ' ') {
@@ -603,6 +642,7 @@ window.__ModuleLoader__.load({
       const [planDraft, setPlanDraft] = useState('individual-go')
       const [widgetDraft, setWidgetDraft] = useState(true)
       const [refreshDraft, setRefreshDraft] = useState('60')
+      const [topInsetDraft, setTopInsetDraft] = useState(String(TOP_INSET.default))
 
       const load = useCallback(async () => {
         setLoading(true)
@@ -618,6 +658,7 @@ window.__ModuleLoader__.load({
           setPlanDraft(body.values.plan)
           setWidgetDraft(body.values.usageWidget !== false)
           setRefreshDraft(String(body.values.usageRefreshSeconds || 60))
+          setTopInsetDraft(String(body.values.usageTopInset ?? TOP_INSET.default))
         } catch (error) {
           setNotice({ kind: 'err', text: '读取设置失败：' + error.message })
         } finally {
@@ -658,6 +699,11 @@ window.__ModuleLoader__.load({
           setNotice({ kind: 'err', text: '刷新间隔必须是 15–3600 的整数秒' })
           return
         }
+        const inset = Number(topInsetDraft)
+        if (!validTopInset(inset)) {
+          setNotice({ kind: 'err', text: '顶部避让高度必须是 40–200 的整数像素' })
+          return
+        }
         setBusy('options')
         try {
           const body = await readJsonResponse(await fetch(SETTINGS_API, {
@@ -667,12 +713,14 @@ window.__ModuleLoader__.load({
               plan: planDraft,
               usageWidget: widgetDraft,
               usageRefreshSeconds: seconds,
+              usageTopInset: inset,
               revision: payload ? payload.revision : undefined,
             }),
           }))
           setPayload(body)
           const known = new Set(body.catalog.models.map((model) => model.id))
           setHidden((current) => new Set([...(current || [])].filter((id) => known.has(id))))
+          window.dispatchEvent(new CustomEvent(WIDGET_SETTINGS_EVENT, { detail: { enabled: body.values.usageWidget !== false, topInset: body.values.usageTopInset } }))
           setNotice({ kind: 'ok', text: '套餐与悬浮窗设置已保存。' })
         } catch (error) {
           setNotice({ kind: 'err', text: '保存失败：' + error.message })
@@ -744,7 +792,8 @@ window.__ModuleLoader__.load({
       const optionsDirty = Boolean(payload) && (
         planDraft !== payload.values.plan ||
         widgetDraft !== (payload.values.usageWidget !== false) ||
-        Number(refreshDraft) !== (payload.values.usageRefreshSeconds || 60)
+        Number(refreshDraft) !== (payload.values.usageRefreshSeconds || 60) ||
+        Number(topInsetDraft) !== (payload.values.usageTopInset ?? TOP_INSET.default)
       )
 
       const toggle = (id) => {
@@ -823,6 +872,18 @@ window.__ModuleLoader__.load({
                 value: refreshDraft,
                 onChange: (event) => setRefreshDraft(event.target.value),
               })),
+            h('label', { className: 'ccs-hint', style: { display: 'flex', alignItems: 'center', gap: '6px' } },
+              '顶部避让高度（像素）',
+              h('input', {
+                className: 'ccs-input',
+                style: { flex: '0 0 84px' },
+                type: 'number',
+                min: TOP_INSET.min,
+                max: TOP_INSET.max,
+                step: 1,
+                value: topInsetDraft,
+                onChange: (event) => setTopInsetDraft(event.target.value),
+              })),
             h('button', {
               className: 'ccs-btn primary',
               type: 'button',
@@ -830,7 +891,7 @@ window.__ModuleLoader__.load({
               onClick: saveOptions,
             }, busy === 'options' ? '保存中…' : '保存'),
           ),
-          h('div', { className: 'ccs-hint' }, '切换套餐会同时改变模型目录的过滤结果；悬浮窗开关会在下一次页面加载时生效。'),
+          h('div', { className: 'ccs-hint' }, '切换套餐会同时改变模型目录的过滤结果；悬浮窗开关和顶部避让高度保存后立即生效。'),
         ),
 
         h('section', { className: 'ccs-card' },

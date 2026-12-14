@@ -77,7 +77,7 @@ function fixture(options = {}) {
     ctx,
     store,
     catalog,
-    getConfig: () => config,
+    getConfig: () => Config({ ...config, ...calls.storePatch }),
   });
   return { handler, calls, config };
 }
@@ -168,6 +168,23 @@ test("POST settings refuses to hide every model", async () => {
   assert.equal(result.status, 400);
   assert.equal(result.body.ok, false);
   assert.equal(calls.storePatch, null);
+});
+
+test("POST settings saves and returns a valid usage top inset", async () => {
+  const { handler, calls } = fixture();
+  const result = await call(handler, "POST", SETTINGS_PATH, { usageTopInset: 120 });
+  assert.equal(result.status, 200);
+  assert.equal(calls.storePatch.usageTopInset, 120);
+  assert.equal(result.body.values.usageTopInset, 120);
+});
+
+test("POST settings rejects invalid usage top insets", async () => {
+  for (const usageTopInset of [39, 201, 56.5, null, "56"]) {
+    const { handler, calls } = fixture();
+    const result = await call(handler, "POST", SETTINGS_PATH, { usageTopInset });
+    assert.equal(result.status, 400);
+    assert.equal(calls.storePatch, null);
+  }
 });
 
 test("POST refresh forces a catalog reload", async () => {

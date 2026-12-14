@@ -227,8 +227,16 @@ test("fetchUsage calls the alpha endpoints with the resolved key", async () => {
   });
 
   assert.equal(raw.whoami.user.userName, "exblowa4k5");
-  assert.equal(calls.length, 4);
-  assert.equal(calls[0].url.pathname, "/alpha/whoami");
+  assert.deepEqual(calls.map(({ url }) => url.pathname), [
+    "/alpha/whoami",
+    "/alpha/billing/credits",
+    "/alpha/billing/subscriptions",
+    "/alpha/usage/summary",
+  ]);
+  for (const { init } of calls) {
+    assert.equal(init.method, "GET");
+    assert.equal(init.body, undefined);
+  }
   assert.equal(calls[0].init.headers.authorization, "Bearer user_test");
   assert.equal(calls[0].init.headers["x-command-code-version"], "1.88.5");
   assert.equal(

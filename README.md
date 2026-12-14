@@ -35,7 +35,8 @@ Command Code 的不同套餐能力不同：
 - 网关级输出上限 131072；`moonshotai/Kimi-K3.1-Pro` 自动省略固定 temperature。
 - 设置页由 DSH 根据插件 `Config` 自动生成，API key 字段为 write-only secret。
 - Web 端的可拖动用量悬浮窗：额度、5 小时 / 每周窗口、本期请求与 token 统计。
-- 独立的 **Command Code 设置页**：API key、模型选择器展示哪些模型、手动刷新模型目录。
+- 独立的 **Command Code 设置页**：API key、模型选择器展示哪些模型、手动刷新模型目录、
+  悬浮窗开关与刷新/避让设置。
 
 ## 安装
 
@@ -49,7 +50,11 @@ dsh plugin --profile <profile> add dsh-commandcode-go
 ```
 
 插件名就是 npm 包名。安装后重启或重载 profile，悬浮窗会随插件一起出现。
-如果需要固定版本，也可以用 `dsh plugin add dsh-commandcode-go@0.4.0`。
+如果需要固定版本，也可以用 `dsh plugin add dsh-commandcode-go@0.5.0`。
+
+`0.5.0` 支持 DSH `0.2.1-rc.2` 至 `0.2.x`，以及 `0.3.0-rc.2` 至 `0.3.x`（含预发布版本）。
+该版本已按 DSH 0.3 的图片请求目标结构更新，并在真实 DSH 0.3 环境中验证 Host 路由、
+插件资产与用量悬浮窗加载。
 
 本地目录安装方式适合改源码或离线环境。
 
@@ -105,6 +110,7 @@ Desktop 的 `desktop` profile 由 Electron 管理，`dsh plugin --profile deskto
 | `hiddenModels` | 空数组 | 不在模型选择器中展示的模型 id；由设置页维护。 |
 | `usageWidget` | `true` | 是否在 Web 界面显示用量悬浮窗。 |
 | `usageRefreshSeconds` | `60` | 悬浮窗自动刷新间隔（秒），范围 15–3600。 |
+| `usageTopInset` | `56` | 浮窗顶部最小避让高度（像素），范围 40–200，避免与桌面窗口标题栏拖动区冲突。 |
 
 设置完成后，在 **Models** 页面选择 provider `commandcode-go` 和任意 Go 模型，例如：
 
@@ -145,7 +151,7 @@ Desktop 的 `desktop` profile 由 Electron 管理，`dsh plugin --profile deskto
   选择器中隐藏；新目录出现的模型默认显示。“全部显示”可一键恢复。
 - **刷新模型列表**：强制重新拉取 Command Code 目录并通知 Host 的模型选择器刷新，
   不需要重启 DSH。
-- **套餐与悬浮窗**：切换套餐（影响目录过滤）、开关用量悬浮窗、调整刷新间隔。
+- **套餐与悬浮窗**：切换套餐（影响目录过滤）、开关用量悬浮窗（保存后当前页面立即隐藏/显示）、调整刷新间隔与顶部避让高度。
 
 设置保存在 `$DSH_HOME/dsh-commandcode-go.json`（默认 `~/.dsh/`，权限 0600），
 读取时覆盖到插件配置之上、立即生效，不写 profile patch。生成式插件表单已被关闭；
@@ -153,6 +159,8 @@ Desktop 的 `desktop` profile 由 Electron 管理，`dsh plugin --profile deskto
 （见下表），设置页没有覆盖的字段继续沿用 patch 的值。
 
 ## 用量悬浮窗
+
+浮窗刷新只通过 HTTP GET 读取 Command Code 的账单、额度和历史用量，不发送提示词、不调用模型，也不消耗模型推理 token。浮窗显示的 token 数是账户已有的用量统计，无需安装 PowerShell。
 
 插件在 Web 界面注册了一个浮动窗口，数据来自插件自己的只读路由
 `/dsh-commandcode-go/usage`；API key 只留在 Host 进程里，不会进入浏览器。
@@ -170,8 +178,8 @@ Desktop 的 `desktop` profile 由 Electron 管理，`dsh plugin --profile deskto
 - 已修复新浏览器、缺失或损坏位置记录引起的拖动失效，并处理触屏、取消、失焦和
   捕获丢失后的事件清理；页签高度变化和窗口缩放后会重新限制位置。
 - “查看账单与用量”跳转到你的 Command Code billing 页面。
-- 不想看时，在 **Settings → Plugins → Command Code Go** 关闭 `usageWidget`，
-  刷新页面后窗口消失。
+- 不想看时，在 **Settings → Plugins → Command Code Go** 关闭 `usageWidget` 并保存，
+  当前页面的浮窗会立即隐藏；刷新页面后也不会再出现。
 
 窗口本身是 Client 插件（`client.js` + `dsh.client`），挂在布局的
 `shell.overlay` 槽位上，因此换页面不会丢失；它只读取 `whoami`、`credits`、
@@ -206,8 +214,8 @@ Browser overlay  ──GET /dsh-commandcode-go/usage──▶  Host route (lib/i
 - **Client**：`client.js` 通过 `dsh.client` 声明和 `window.__ModuleLoader__.load`
   的 lazy factory 加载，注册到布局的 `shell.overlay` 槽位。它只负责轮询 Host 路由、
   渲染卡片、处理拖动/折叠/本地持久化。
-- **配置**：`lib/config.js` 手写 schema，DSH 设置页据此自动生成表单；`usageWidget`
-  和 `usageRefreshSeconds` 也在其中。
+- **配置**：`lib/config.js` 手写 schema，DSH 设置页据此自动生成表单；`usageWidget`、
+  `usageRefreshSeconds` 和 `usageTopInset` 也在其中。
 
 ## 开发与测试
 
