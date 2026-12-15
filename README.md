@@ -3,23 +3,26 @@
 [![npm version](https://img.shields.io/npm/v/dsh-commandcode-go.svg)](https://www.npmjs.com/package/dsh-commandcode-go)
 [![license](https://img.shields.io/npm/l/dsh-commandcode-go.svg)](LICENSE)
 
-在 DeepSeek Harness（DSH）里使用 **Command Code Go** 订阅的 LLM 适配器，并带一个可拖动的用量悬浮窗。
+面向 DeepSeek Harness（DSH）的非官方 Command Code 插件，包含模型适配器和可拖动的用量悬浮窗。
+
+> [!IMPORTANT]
+> **Go 订阅目前无法通过本插件在 DSH 中生成。** 已观察到 Command Code 服务端对这类请求返回 `403 FORBIDDEN`。[Go 套餐说明](https://commandcode.ai/docs/plans/go#command-code-only)规定，Go 仅限官方 CLI、桌面端和 VS Code 扩展。DSH 版本兼容、模型出现在列表中、换模型或切换插件里的套餐选项，都不代表有生成权限。
+>
+> **已安装的用户**：Go 额度可在官方客户端使用；DSH 内可切换到其他已配置的模型，并保留用量浮窗（只要只读用量接口仍可访问）。如果你有第三方 API 调用权限，请按 [Command Code 套餐说明](https://commandcode.ai/pricing) 使用官方 Provider API；本插件不会自动切换到该 API。
 
 > 由 **DeepSeek（大肥鱼）** 编写。它是一个标准的 DSH 双半边插件：Host 侧注册模型
 > provider 和用量接口，Client 侧在 Web 界面挂一个悬浮窗。
 
-> 非官方插件，与 Command Code 官方无关。它复刻的是 Command Code CLI 使用的
-> `/alpha/generate` 传输协议，而不是官方 Provider API。Go 套餐没有 Provider API，
-> 请求走 Provider API 会返回 `403 upgrade_required`。该传输未被官方文档化，可能随
-> CLI 更新失效，也可能触及服务条款；请自行评估后再使用。
+> 本插件与 Command Code 官方无关。现有模型适配器使用未公开文档化的 `/alpha/generate`，
+> 不是官方 Provider API，也不会授予任何套餐权限。
 
-## 为什么需要它
+## 协议与套餐权限
 
 Command Code 的不同套餐能力不同：
 
 - Provider / GOAT / Pro / Max 等套餐可以使用 `https://api.commandcode.ai/provider/v1`
   的 Provider API。
-- **Go** 套餐没有 Provider API，官方 CLI 改用 `POST https://api.commandcode.ai/alpha/generate`。
+- **Go** 套餐不提供第三方 API 访问权限。
 - DSH 本身只接受注册到 `ctx.llm` 的适配器，不会自动调用某个外部 CLI。
 
 本插件在 DSH 进程内注册一个 `commandcode-go` provider，把 DSH 的
@@ -29,7 +32,7 @@ Command Code 的不同套餐能力不同：
 ## 功能
 
 - 实时读取 Command Code 模型目录，按套餐过滤；离线时使用内置 Go 模型列表兜底。
-- 文本、图片输入、工具调用、工具结果、reasoning effort、流式输出。
+- 模型适配器实现了文本、图片输入、工具调用、工具结果、reasoning effort 和流式输出；实际生成仍取决于上游授权。
 - 正确回放历史 reasoning（DeepSeek thinking 模式工具循环必需）。
 - 图片按 1568 长边、1 MiB 编码上限压缩；总图片预算 20 MiB。
 - 网关级输出上限 131072；`moonshotai/Kimi-K3.1-Pro` 自动省略固定 temperature。
@@ -112,7 +115,7 @@ Desktop 的 `desktop` profile 由 Electron 管理，`dsh plugin --profile deskto
 | `usageRefreshSeconds` | `60` | 悬浮窗自动刷新间隔（秒），范围 15–3600。 |
 | `usageTopInset` | `56` | 浮窗顶部最小避让高度（像素），范围 40–200，避免与桌面窗口标题栏拖动区冲突。 |
 
-设置完成后，在 **Models** 页面选择 provider `commandcode-go` 和任意 Go 模型，例如：
+插件会在 **Models** 页面注册 provider `commandcode-go`；以下仅为模型 ID 示例，能看到或选中它们不代表可以生成：
 
 - `deepseek/deepseek-v4-flash`
 - `deepseek/deepseek-v4-pro`
@@ -132,10 +135,7 @@ Desktop 的 `desktop` profile 由 Electron 管理，`dsh plugin --profile deskto
 `apiKey` / `accessToken` / `token` 字段。也可以通过 `COMMANDCODE_AUTH_FILE`
 指定其他路径。
 
-若你的 Go 订阅只能在官方 CLI 中通过浏览器登录、且没有可读取的 auth 文件，可以
-改用支持浏览器登录的
-[`@mars-sea/dsh-commandcode-provider`](https://github.com/Mars-Sea/dsh-commandcode-provider)；
-它同样支持 Go 的 alpha 传输，并带有账户/额度/登录 UI。
+能读到 CLI 凭据或查询用量，不代表该凭据获准在 DSH 中生成；仅有 Go 订阅时，请在官方客户端使用订阅额度。
 
 不要把 API key 提交到仓库。插件的 secret 字段只写入当前 profile 的 patch，
 读取设置时会脱敏。
